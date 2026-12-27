@@ -86,6 +86,7 @@
   - **Split-Screen-Login (`src/components/LoginView.tsx`):** Zweispaltiges Login im DACHSER-Branding (`#003B7A`→`#004B9B` mit dezenten Routenlinien, Niederlassung Koblenz / `DE-RP`, Teams `Service Ausgang` & `Service Eingang`, `4px`-Abschlusslinie in `#FBBA00`).
   - **Dashboard & Live-Anwesenheit (`src/components/DashboardView.tsx`):** 4 KPI-Karten mit DACHSER-Akzentleisten (`#003B7A`, `#004B9B`, `#FBBA00`, `#60ACE3`), gelb markierte **„Offene Freigaben“** sowie neue Karte **„Anwesenheit heute · Koblenz“** mit Fortschrittsbalken pro Team. Gesteuerter `sectionTab`-State für Direktaufruf der Historie aus der Sidebar.
   - **Kalender, Modale & Admin (`TeamCalendarView.tsx`, `AbsenceModal.tsx`, `AbsenceDetailModal.tsx`, `AdminView.tsx`, `src/lib/format.ts`):** DACHSER-Farbzuordnung (`Urlaub` `#004B9B`, `Homeoffice` `#60ACE3`, `Gleitzeit` `#FBBA00`), gelb gestrichelte Hervorhebung für ausstehende Balken (`#FFFBEB` / `#FBBA00` / `#7A5400`), `#004B9B`-Aktuell-Kreis und `#DDE3EC`-Rahmen.
+  - **Offizielles Vektorlogo (`public/dachser-logo.svg`):** CSS-Wortmarke in `DachserBrand.tsx` ersetzt durch das offizielle DACHSER Intelligent Logistics Vektor-SVG (`#FBBA00` / `#1A3682` / `#1C1C1B`, ohne PNG-Schachbrett-Rand) — im Sidebar-Header, Mobil-Header, Login-Screen sowie als Browser-Favicon in `index.html`.
   - **Qualitätssicherung:** `npm run typecheck`, `npm test` (18/18 Vitest-Tests) und `npm run build` bestanden.
 
 ### `0.2.1` – 2026-12-27
