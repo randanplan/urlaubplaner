@@ -1,0 +1,881 @@
+import { Fragment, useMemo, useState } from 'react';
+import {
+  CalendarCheck2,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  History,
+  Layers,
+  Pencil,
+  Plus,
+  Search,
+  Settings,
+  Sparkles,
+  Trash2,
+  UserCog,
+  X,
+} from 'lucide-react';
+import { buildAbsenceHistory, mergeAuditTimeline } from '../../shared/history';
+import {
+  calculateVacationBalance,
+  evaluateConflicts,
+  getGermanHolidays,
+  getIsoWeekday,
+} from '../../shared/holidays';
+import {
+  ABSENCE_TYPE_META,
+  type Absence,
+  type AbsenceStatus,
+  type AuditLogEntry,
+  type Employee,
+  type HistoryAction,
+  type HistoryCategory,
+  type Team,
+  type TeamSettings,
+} from '../../shared/types';
+import {
+  ABSENCE_BADGE_STYLES,
+  STATUS_META,
+  formatDateDe,
+  formatDateRangeDe,
+  formatDateTimeDe,
+  formatDaysDe,
+  getStateName,
+} from '../lib/format';
+import { ConflictWarningsList } from './ConflictWarningsList';
+
+interface DashboardViewProps {
+  currentUser: Employee;
+  teams: Team[];
+  employees: Employee[];
+  absences: Absence[];
+  auditLogs: AuditLogEntry[];
+  settings: TeamSettings;
+  onOpenNewModal: () => void;
+  onOpenAbsenceDetail: (absence: Absence, startInEdit?: boolean) => void;
+  onDecideAbsence: (id: string, action: 'approve' | 'reject' | 'cancel') => Promise<void>;
+}
+
+const ACTION_BADGE_META: Record<HistoryAction, { label: string; className: string }> = {
+  absence_created: {
+    label: 'Antrag gestellt',
+    className: 'bg-blue-50 text-blue-700 border border-blue-200',
+  },
+  absence_updated: {
+    label: 'Antrag geändert',
+    className: 'bg-sky-50 text-sky-700 border border-sky-200',
+  },
+  absence_approved: {
+    label: 'Genehmigt',
+    className: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  },
+  absence_rejected: {
+    label: 'Abgelehnt',
+    className: 'bg-rose-50 text-rose-700 border border-rose-200',
+  },
+  absence_cancelled: {
+    label: 'Storniert',
+    className: 'bg-slate-100 text-slate-700 border border-slate-200',
+  },
+  employee_created: {
+    label: 'Mitarbeiter angelegt',
+    className: 'bg-violet-50 text-violet-700 border border-violet-200',
+  },
+  employee_updated: {
+    label: 'Kontingent / Daten geändert',
+    className: 'bg-amber-50 text-amber-800 border border-amber-200',
+  },
+  employee_deleted: {
+    label: 'Mitarbeiter entfernt',
+    className: 'bg-rose-50 text-rose-700 border border-rose-200',
+  },
+  team_created: {
+    label: 'Team erstellt',
+    className: 'bg-cyan-50 text-cyan-800 border border-cyan-200',
+  },
+  team_updated: {
+    label: 'Team bearbeitet',
+    className: 'bg-sky-50 text-sky-800 border border-sky-200',
+  },
+  team_deleted: {
+    label: 'Team gelöscht',
+    className: 'bg-rose-50 text-rose-700 border border-rose-200',
+  },
+  settings_updated: {
+    label: 'Einstellungen geändert',
+    className: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
+  },
+};
+
+export function DashboardView({
+  currentUser,
+  teams,
+  employees,
+  absences,
+  auditLogs,
+  settings,
+  onOpenNewModal,
+  onOpenAbsenceDetail,
+  onDecideAbsence,
+}: DashboardViewProps) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const currentYear = Number(todayIso.slice(0, 4));
+  const balance = calculateVacationBalance(currentUser, absences, currentYear, settings);
+
+  const [sectionTab, setSectionTab] = useState<'requests' | 'history'>('requests');
+  const [statusFilter, setStatusFilter] = useState<AbsenceStatus | 'all'>('all');
+  const [yearFilter, setYearFilter] = useState<string>('all');
+  const [requestsScope, setRequestsScope] = useState<'mine' | 'team'>('mine');
+  const [expandedAbsenceId, setExpandedAbsenceId] = useState<string | null>(null);
+
+  const [historyCategory, setHistoryCategory] = useState<HistoryCategory | 'all'>('all');
+  const [historyScope, setHistoryScope] = useState<'team' | 'mine'>(
+    currentUser.role === 'admin' ? 'team' : 'mine',
+  );
+  const [historySearch, setHistorySearch] = useState('');
+
+  const employeeMap = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
+  const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+
+  const availableYears = useMemo(() => {
+    const years = new Set<string>();
+    for (const a of absences) {
+      years.add(a.startDate.slice(0, 4));
+      years.add(a.endDate.slice(0, 4));
+    }
+    return [...years].sort((a, b) => b.localeCompare(a));
+  }, [absences]);
+
+  const scopedAbsences = useMemo(() => {
+    const base =
+      currentUser.role === 'admin' && requestsScope === 'team'
+        ? absences
+        : absences.filter((a) => a.employeeId === currentUser.id);
+    return base
+      .filter((a) => {
+        if (statusFilter !== 'all' && a.status !== statusFilter) return false;
+        if (yearFilter !== 'all') {
+          if (!a.startDate.startsWith(yearFilter) && !a.endDate.startsWith(yearFilter)) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .sort((a, b) => b.startDate.localeCompare(a.startDate));
+  }, [absences, currentUser.id, currentUser.role, requestsScope, statusFilter, yearFilter]);
+
+  const fullTimeline = useMemo(
+    () => mergeAuditTimeline(absences, auditLogs, employees),
+    [absences, auditLogs, employees],
+  );
+
+  const visibleTimeline = useMemo(() => {
+    const effectiveScope = currentUser.role === 'admin' ? historyScope : 'mine';
+    const q = historySearch.trim().toLowerCase();
+
+    return fullTimeline.filter((entry) => {
+      if (effectiveScope === 'mine') {
+        const isOwnTarget = entry.targetEmployeeId === currentUser.id;
+        const isOwnActor = entry.actorId === currentUser.id;
+        const isGlobalSetting = entry.category === 'settings';
+        if (!isOwnTarget && !isOwnActor && !isGlobalSetting) return false;
+      }
+
+      if (historyCategory !== 'all' && entry.category !== historyCategory) return false;
+
+      if (q) {
+        const haystack = [
+          entry.summary,
+          entry.actorName,
+          entry.targetEmployeeName ?? '',
+          entry.note ?? '',
+          entry.details.join(' '),
+          formatDateTimeDe(entry.timestamp),
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+
+      return true;
+    });
+  }, [fullTimeline, currentUser.id, currentUser.role, historyScope, historyCategory, historySearch]);
+
+  const pendingApprovals =
+    currentUser.role === 'admin'
+      ? absences
+          .filter((a) => a.status === 'pending')
+          .sort((a, b) => a.startDate.localeCompare(b.startDate))
+      : [];
+
+  const upcomingHolidays = [
+    ...getGermanHolidays(currentYear, settings.defaultState),
+    ...getGermanHolidays(currentYear + 1, settings.defaultState),
+  ]
+    .filter((h) => h.date >= todayIso)
+    .slice(0, 6);
+
+  const ownAbsenceCount = absences.filter((a) => a.employeeId === currentUser.id).length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header row */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">
+            Hallo, {currentUser.name.split(' ')[0]}
+          </h2>
+          <p className="text-sm text-slate-600 mt-0.5">
+            Dein Urlaubskonto {currentYear} · Feiertage:{' '}
+            <span className="font-medium text-slate-800">
+              {getStateName(settings.defaultState)} ({settings.defaultState})
+            </span>
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={onOpenNewModal}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 text-white px-4 py-2.5 text-sm font-semibold shadow-sm hover:bg-blue-700 transition cursor-pointer"
+        >
+          <Plus className="w-4 h-4" />
+          Abwesenheit eintragen
+        </button>
+      </div>
+
+      {/* Vacation KPI Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+          <div className="text-xs font-medium text-slate-500">Gesamtanspruch {currentYear}</div>
+          <div className="text-2xl font-bold text-slate-900 mt-1">
+            {formatDaysDe(balance.totalAllowance)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">
+            {balance.annualAllowance} regulär + {balance.carryoverDays} Resturlaub
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+          <div className="text-xs font-medium text-slate-500">Genehmigt</div>
+          <div className="text-2xl font-bold text-blue-600 mt-1">
+            {formatDaysDe(balance.usedDays)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">Nur Erholungsurlaub abgezogen</div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+          <div className="text-xs font-medium text-slate-500">Ausstehend</div>
+          <div className="text-2xl font-bold text-amber-600 mt-1">
+            {formatDaysDe(balance.pendingDays)}
+          </div>
+          <div className="text-xs text-slate-500 mt-1">Wartet auf Freigabe</div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
+          <div className="text-xs font-medium text-emerald-800">Noch verfügbar</div>
+          <div className="text-2xl font-bold text-emerald-700 mt-1">
+            {formatDaysDe(balance.remainingDays)}
+          </div>
+          <div className="w-full h-1.5 bg-emerald-100 rounded-full mt-2 overflow-hidden">
+            <div
+              className="h-full bg-emerald-500 rounded-full"
+              style={{
+                width: `${Math.max(
+                  0,
+                  Math.min(
+                    100,
+                    balance.totalAllowance > 0
+                      ? ((balance.usedDays + balance.pendingDays) / balance.totalAllowance) * 100
+                      : 0,
+                  ),
+                )}%`,
+              }}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Admin 1-Click Approval Queue */}
+      {currentUser.role === 'admin' && (
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Clock className="w-4 h-4 text-amber-600" />
+              <h3 className="font-semibold text-slate-900">
+                Offene Freigaben ({pendingApprovals.length})
+              </h3>
+            </div>
+            <span className="text-xs text-slate-500">1-Klick-Entscheidung durch Admin</span>
+          </div>
+
+          {pendingApprovals.length === 0 ? (
+            <div className="p-6 text-center text-sm text-slate-500">
+              Alle Anträge sind bearbeitet – aktuell keine offenen Freigaben.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {pendingApprovals.map((absence) => {
+                const emp = employeeMap.get(absence.employeeId);
+                const empTeam = emp?.teamId ? teamMap.get(emp.teamId) : undefined;
+                const sub = absence.substituteEmployeeId
+                  ? employeeMap.get(absence.substituteEmployeeId)
+                  : null;
+                const conflictEmployees = empTeam
+                  ? employees.filter((e) => e.teamId === empTeam.id)
+                  : employees;
+                const conflictSettings = empTeam
+                  ? { ...settings, minPresentEmployees: empTeam.minPresentEmployees }
+                  : settings;
+                const conflicts = evaluateConflicts(
+                  {
+                    id: absence.id,
+                    employeeId: absence.employeeId,
+                    type: absence.type,
+                    startDate: absence.startDate,
+                    endDate: absence.endDate,
+                    substituteEmployeeId: absence.substituteEmployeeId,
+                  },
+                  conflictEmployees,
+                  absences,
+                  conflictSettings,
+                );
+                const style = ABSENCE_BADGE_STYLES[absence.type];
+                const lastUpdateEvent = (absence.history ?? [])
+                  .filter((ev) => ev.action === 'updated')
+                  .sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
+
+                return (
+                  <div
+                    key={absence.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center gap-4"
+                  >
+                    <div className="flex-1 space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-slate-900">
+                          {emp?.name ?? 'Unbekannt'}
+                        </span>
+                        {empTeam && (
+                          <span className="inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-600">
+                            <span
+                              className="w-1.5 h-1.5 rounded-full"
+                              style={{ backgroundColor: empTeam.color }}
+                            />
+                            {empTeam.name}
+                          </span>
+                        )}
+                        <span
+                          className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full border ${style.bg} ${style.text} ${style.border}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${style.dot}`} />
+                          {ABSENCE_TYPE_META[absence.type].label}
+                        </span>
+                        {lastUpdateEvent && (
+                          <span className="inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                            Geändert
+                          </span>
+                        )}
+                        <span className="text-xs font-medium text-slate-700 bg-slate-100 px-2 py-0.5 rounded-full">
+                          {formatDateRangeDe(absence.startDate, absence.endDate)}
+                          {absence.isHalfDay ? ' (½ Tag)' : ''}
+                        </span>
+                        <span className="text-xs text-slate-500">
+                          Urlaubsabzug: <strong>{formatDaysDe(absence.deductedDays)}</strong>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+                        {sub && (
+                          <span>
+                            Vertretung: <strong className="text-slate-800">{sub.name}</strong>
+                          </span>
+                        )}
+                        {absence.note && <span>Notiz: „{absence.note}“</span>}
+                        {lastUpdateEvent && (
+                          <span className="text-sky-700">
+                            Letzte Änderung: {formatDateTimeDe(lastUpdateEvent.timestamp)} von{' '}
+                            <strong>{lastUpdateEvent.actorName}</strong>
+                          </span>
+                        )}
+                      </div>
+
+                      {conflicts.warnings.length > 0 && (
+                        <div className="pt-1">
+                          <ConflictWarningsList
+                            conflicts={conflicts}
+                            employees={employees}
+                            absences={absences}
+                            settings={settings}
+                            referenceYear={Number(absence.startDate.slice(0, 4))}
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onOpenAbsenceDetail(absence, true)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white text-slate-700 border border-slate-300 text-xs font-semibold hover:bg-slate-50 transition cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Bearbeiten
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDecideAbsence(absence.id, 'approve')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition cursor-pointer"
+                      >
+                        <Check className="w-4 h-4" />
+                        Freigeben
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDecideAbsence(absence.id, 'reject')}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                        Ablehnen
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Lower 2-column grid */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        {/* Own Absences + Complete History */}
+        <section className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <CalendarCheck2 className="w-4 h-4 text-blue-600" />
+              <h3 className="font-semibold text-slate-900">Meine Anträge &amp; Abwesenheiten</h3>
+            </div>
+
+            <div className="inline-flex items-center rounded-xl bg-slate-100 p-1 border border-slate-200 self-start sm:self-auto">
+              <button
+                type="button"
+                onClick={() => setSectionTab('requests')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  sectionTab === 'requests'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Anträge ({requestsScope === 'team' && currentUser.role === 'admin' ? absences.length : ownAbsenceCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSectionTab('history')}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                  sectionTab === 'history'
+                    ? 'bg-white text-slate-900 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                Komplette Historie ({visibleTimeline.length})
+              </button>
+            </div>
+          </div>
+
+          {sectionTab === 'requests' ? (
+            <>
+              {/* Filter bar for requests */}
+              <div className="px-5 py-2.5 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-2">
+                {currentUser.role === 'admin' && (
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setRequestsScope('mine')}
+                      className={`px-2 py-1 rounded-md font-medium cursor-pointer ${
+                        requestsScope === 'mine'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Nur meine
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRequestsScope('team')}
+                      className={`px-2 py-1 rounded-md font-medium cursor-pointer ${
+                        requestsScope === 'team'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Alle (Team)
+                    </button>
+                  </div>
+                )}
+
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as AbsenceStatus | 'all')}
+                  aria-label="Status filtern"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                >
+                  <option value="all">Alle Status</option>
+                  <option value="pending">Ausstehend</option>
+                  <option value="approved">Genehmigt</option>
+                  <option value="rejected">Abgelehnt</option>
+                  <option value="cancelled">Storniert</option>
+                </select>
+
+                <select
+                  value={yearFilter}
+                  onChange={(e) => setYearFilter(e.target.value)}
+                  aria-label="Jahr filtern"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                >
+                  <option value="all">Alle Jahre</option>
+                  {availableYears.map((y) => (
+                    <option key={y} value={y}>
+                      {y}
+                    </option>
+                  ))}
+                </select>
+
+                <span className="ml-auto text-[11px] text-slate-500">
+                  Klick auf Zeile öffnet Antrags-Verlauf
+                </span>
+              </div>
+
+              {scopedAbsences.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Keine Anträge für die gewählten Filter gefunden.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
+                      <tr>
+                        <th className="text-left px-5 py-3 font-medium">Zeitraum</th>
+                        {currentUser.role === 'admin' && requestsScope === 'team' && (
+                          <th className="text-left px-3 py-3 font-medium">Mitarbeiter</th>
+                        )}
+                        <th className="text-left px-3 py-3 font-medium">Art</th>
+                        <th className="text-right px-3 py-3 font-medium">Abzug</th>
+                        <th className="text-left px-3 py-3 font-medium">Status</th>
+                        <th className="text-right px-5 py-3 font-medium">Aktion</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {scopedAbsences.map((a) => {
+                        const typeStyle = ABSENCE_BADGE_STYLES[a.type];
+                        const statusMeta = STATUS_META[a.status];
+                        const emp = employeeMap.get(a.employeeId);
+                        const isExpanded = expandedAbsenceId === a.id;
+                        const historyEvents = isExpanded
+                          ? buildAbsenceHistory(a, employeeMap)
+                          : [];
+                        const colSpan =
+                          currentUser.role === 'admin' && requestsScope === 'team' ? 6 : 5;
+
+                        return (
+                          <Fragment key={a.id}>
+                            <tr
+                              onClick={() =>
+                                setExpandedAbsenceId((prev) => (prev === a.id ? null : a.id))
+                              }
+                              className="hover:bg-slate-50/80 cursor-pointer"
+                            >
+                              <td className="px-5 py-3 font-medium text-slate-900 whitespace-nowrap">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {isExpanded ? (
+                                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
+                                  ) : (
+                                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                                  )}
+                                  <span>
+                                    {formatDateRangeDe(a.startDate, a.endDate)}
+                                    {a.isHalfDay ? (
+                                      <span className="text-xs text-slate-500 ml-1">(½)</span>
+                                    ) : null}
+                                  </span>
+                                </span>
+                              </td>
+                              {currentUser.role === 'admin' && requestsScope === 'team' && (
+                                <td className="px-3 py-3 text-slate-700 whitespace-nowrap">
+                                  {emp?.name ?? 'Unbekannt'}
+                                </td>
+                              )}
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full border ${typeStyle.bg} ${typeStyle.text} ${typeStyle.border}`}
+                                >
+                                  <span className={`w-1.5 h-1.5 rounded-full ${typeStyle.dot}`} />
+                                  {ABSENCE_TYPE_META[a.type].shortLabel}
+                                </span>
+                              </td>
+                              <td className="px-3 py-3 text-right text-slate-700 whitespace-nowrap">
+                                {formatDaysDe(a.deductedDays)}
+                              </td>
+                              <td className="px-3 py-3 whitespace-nowrap">
+                                <span
+                                  className={`inline-flex text-xs font-medium px-2 py-0.5 rounded-full ${statusMeta.className}`}
+                                >
+                                  {statusMeta.label}
+                                </span>
+                              </td>
+                              <td
+                                className="px-5 py-3 text-right whitespace-nowrap"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <div className="inline-flex items-center gap-2">
+                                  {(currentUser.role === 'admin' ||
+                                    (a.employeeId === currentUser.id &&
+                                      (a.status === 'pending' || a.status === 'approved'))) && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onOpenAbsenceDetail(a, true)}
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-blue-700 transition cursor-pointer"
+                                    >
+                                      <Pencil className="w-3.5 h-3.5" />
+                                      Bearbeiten
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedAbsenceId((prev) =>
+                                        prev === a.id ? null : a.id,
+                                      )
+                                    }
+                                    className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+                                  >
+                                    {isExpanded ? 'Schließen' : 'Verlauf'}
+                                  </button>
+                                  {a.status === 'pending' && a.employeeId === currentUser.id && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onDecideAbsence(a.id, 'cancel')}
+                                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-rose-600 transition cursor-pointer"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                      Stornieren
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+
+                            {isExpanded && (
+                              <tr className="bg-slate-50/70">
+                                <td colSpan={colSpan} className="px-6 py-3.5">
+                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                                    Änderungs- &amp; Antragsverlauf
+                                  </div>
+                                  <ol className="space-y-2 border-l-2 border-slate-200 pl-3.5">
+                                    {historyEvents.map((ev) => (
+                                      <li key={ev.id} className="text-xs">
+                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                          <span className="font-semibold text-slate-900">
+                                            {ev.summary}
+                                          </span>
+                                          <span className="text-slate-500">
+                                            · {formatDateTimeDe(ev.timestamp)} · von{' '}
+                                            <strong className="text-slate-700">
+                                              {ev.actorName}
+                                            </strong>
+                                          </span>
+                                        </div>
+                                        {ev.note && (
+                                          <div className="text-slate-600 mt-0.5">
+                                            Notiz: „{ev.note}“
+                                          </div>
+                                        )}
+                                      </li>
+                                    ))}
+                                  </ol>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </>
+          ) : (
+            /* Complete History Timeline Tab */
+            <div>
+              <div className="px-5 py-3 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center gap-2">
+                {currentUser.role === 'admin' && (
+                  <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setHistoryScope('team')}
+                      className={`px-2 py-1 rounded-md font-medium cursor-pointer ${
+                        historyScope === 'team'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Gesamtes Team
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setHistoryScope('mine')}
+                      className={`px-2 py-1 rounded-md font-medium cursor-pointer ${
+                        historyScope === 'mine'
+                          ? 'bg-slate-900 text-white'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      Nur meine
+                    </button>
+                  </div>
+                )}
+
+                <select
+                  value={historyCategory}
+                  onChange={(e) => setHistoryCategory(e.target.value as HistoryCategory | 'all')}
+                  aria-label="Kategorie filtern"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700"
+                >
+                  <option value="all">Alle Ereignisse</option>
+                  <option value="absence">Anträge &amp; Freigaben</option>
+                  <option value="employee">Kontingent &amp; Mitarbeiter</option>
+                  <option value="team">Teams</option>
+                  <option value="settings">Einstellungen</option>
+                </select>
+
+                <div className="relative flex-1 min-w-[180px]">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={historySearch}
+                    onChange={(e) => setHistorySearch(e.target.value)}
+                    placeholder="Historie durchsuchen…"
+                    className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  />
+                </div>
+              </div>
+
+              {visibleTimeline.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  Keine Historien-Einträge für die aktuellen Filter gefunden.
+                </div>
+              ) : (
+                <ul className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
+                  {visibleTimeline.map((entry) => {
+                    const badge = ACTION_BADGE_META[entry.action];
+                    const CategoryIcon =
+                      entry.category === 'employee'
+                        ? UserCog
+                        : entry.category === 'team'
+                          ? Layers
+                          : entry.category === 'settings'
+                            ? Settings
+                            : CalendarCheck2;
+
+                    return (
+                      <li key={entry.id} className="px-5 py-3.5 hover:bg-slate-50/70">
+                        <div className="flex items-start gap-3">
+                          <span className="w-7 h-7 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 mt-0.5 text-slate-600">
+                            <CategoryIcon className="w-3.5 h-3.5" />
+                          </span>
+
+                          <div className="flex-1 min-w-0 space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`inline-flex text-[11px] font-semibold px-2 py-0.5 rounded-full ${badge.className}`}
+                              >
+                                {badge.label}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                {formatDateTimeDe(entry.timestamp)}
+                              </span>
+                              <span className="text-[11px] text-slate-500">
+                                von <strong className="text-slate-700">{entry.actorName}</strong>
+                              </span>
+                            </div>
+
+                            <div className="text-sm font-medium text-slate-900">
+                              {entry.summary}
+                            </div>
+
+                            {entry.details.length > 0 && (
+                              <ul className="flex flex-wrap gap-1.5 pt-0.5">
+                                {entry.details.map((detail, idx) => (
+                                  <li
+                                    key={idx}
+                                    className="text-[11px] text-slate-700 bg-slate-100 rounded-md px-2 py-0.5"
+                                  >
+                                    {detail}
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+
+                            {entry.note && (
+                              <div className="text-xs text-slate-600 italic">
+                                Notiz: „{entry.note}“
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+        </section>
+
+        {/* Upcoming RLP Holidays */}
+        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden self-start">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-violet-600" />
+            <h3 className="font-semibold text-slate-900">
+              Nächste Feiertage ({settings.defaultState})
+            </h3>
+          </div>
+          <ul className="divide-y divide-slate-100">
+            {upcomingHolidays.map((h) => {
+              const dow = getIsoWeekday(h.date);
+              const isBridgeHint = dow === 2 || dow === 4;
+              const weekdayLabels: Record<number, string> = {
+                1: 'Mo',
+                2: 'Di',
+                3: 'Mi',
+                4: 'Do',
+                5: 'Fr',
+                6: 'Sa',
+                7: 'So',
+              };
+              return (
+                <li key={h.date} className="px-5 py-3 flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-medium text-slate-900">{h.name}</div>
+                    <div className="text-xs text-slate-500">
+                      {weekdayLabels[dow]}, {formatDateDe(h.date)}
+                      {h.isStateSpecific && (
+                        <span className="ml-1.5 text-[10px] font-semibold uppercase text-violet-700 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded">
+                          RLP/Land
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {isBridgeHint && (
+                    <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
+                      Brückentag
+                    </span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}

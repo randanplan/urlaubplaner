@@ -1,0 +1,1085 @@
+import { useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  Layers,
+  Pencil,
+  Plus,
+  RotateCcw,
+  Save,
+  Settings,
+  Trash2,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import { calculateVacationBalance } from '../../shared/holidays';
+import {
+  FEDERAL_STATES,
+  type Absence,
+  type Employee,
+  type FederalState,
+  type IsoWeekday,
+  type Role,
+  type Team,
+  type TeamSettings,
+} from '../../shared/types';
+import type { AppMode, UpsertEmployeeInput, UpsertTeamInput } from '../lib/apiClient';
+import {
+  ALL_ISO_WEEKDAYS,
+  WEEKDAY_SHORT_DE,
+  formatDaysDe,
+  formatWorkingDaysCompact,
+  hexToRgba,
+} from '../lib/format';
+
+interface AdminViewProps {
+  mode: AppMode;
+  teams: Team[];
+  employees: Employee[];
+  absences: Absence[];
+  settings: TeamSettings;
+  onSaveTeam: (input: UpsertTeamInput) => Promise<void>;
+  onDeleteTeam: (teamId: string) => Promise<void>;
+  onSaveEmployee: (input: UpsertEmployeeInput) => Promise<void>;
+  onSaveSettings: (next: Partial<TeamSettings>) => Promise<void>;
+  onResetDemo: () => void;
+}
+
+const COLOR_PRESETS = ['#2563eb', '#059669', '#d97706', '#7c3aed', '#0891b2', '#e11d48'];
+
+const POSITION_OPTIONS = [
+  'Abteilungsleiter/in',
+  'Gruppenleiter/in',
+  'Mitarbeiter/in',
+] as const;
+
+const EMPTY_TEAM_FORM: UpsertTeamInput = {
+  name: '',
+  description: '',
+  color: '#2563eb',
+  minPresentEmployees: 1,
+  memberIds: [],
+};
+
+export function AdminView({
+  mode,
+  teams,
+  employees,
+  absences,
+  settings,
+  onSaveTeam,
+  onDeleteTeam,
+  onSaveEmployee,
+  onSaveSettings,
+  onResetDemo,
+}: AdminViewProps) {
+  const currentYear = new Date().getUTCFullYear();
+  const employeeSectionRef = useRef<HTMLElement | null>(null);
+  const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+  const defaultTeamId = teams[0]?.id ?? 'team-default';
+
+  // Team management state
+  const [teamFormOpen, setTeamFormOpen] = useState(false);
+  const [teamForm, setTeamForm] = useState<UpsertTeamInput>(EMPTY_TEAM_FORM);
+  const [savingTeam, setSavingTeam] = useState(false);
+  const [teamMessage, setTeamMessage] = useState<string | null>(null);
+
+  // Employee management state
+  const [teamFilterId, setTeamFilterId] = useState<string>('all');
+  const [formOpen, setFormOpen] = useState(false);
+  const [empForm, setEmpForm] = useState<UpsertEmployeeInput>({
+    name: '',
+    email: '',
+    password: '',
+    role: 'employee',
+    teamId: defaultTeamId,
+    department: 'Betrieb',
+    position: 'Mitarbeiter/in',
+    annualAllowance: 30,
+    carryoverDays: 0,
+    workingDays: [1, 2, 3, 4, 5],
+    color: '#2563eb',
+  });
+  const [savingEmp, setSavingEmp] = useState(false);
+  const [empMessage, setEmpMessage] = useState<string | null>(null);
+
+  // Settings state
+  const [teamName, setTeamName] = useState(settings.teamName);
+  const [defaultState, setDefaultState] = useState<FederalState>(settings.defaultState);
+  const [minPresent, setMinPresent] = useState(settings.minPresentEmployees);
+  const [halfXmas, setHalfXmas] = useState(settings.halfDayChristmasEve);
+  const [halfNye, setHalfNye] = useState(settings.halfDayNewYearsEve);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsMessage, setSettingsMessage] = useState<string | null>(null);
+  const [inlineCreateTeamOpen, setInlineCreateTeamOpen] = useState(false);
+  const [inlineTeamName, setInlineTeamName] = useState('');
+  const [inlineTeamDesc, setInlineTeamDesc] = useState('');
+  const [inlineTeamMinPresent, setInlineTeamMinPresent] = useState(1);
+  const [creatingInlineTeam, setCreatingInlineTeam] = useState(false);
+  const [customOrgMode, setCustomOrgMode] = useState(false);
+
+  const filteredEmployees = useMemo(() => {
+    if (teamFilterId === 'all') return employees;
+    return employees.filter((e) => (e.teamId ?? defaultTeamId) === teamFilterId);
+  }, [employees, teamFilterId, defaultTeamId]);
+
+  const openNewTeam = () => {
+    setTeamForm({
+      ...EMPTY_TEAM_FORM,
+      color: COLOR_PRESETS[teams.length % COLOR_PRESETS.length],
+      memberIds: [],
+    });
+    setTeamFormOpen(true);
+    setTeamMessage(null);
+  };
+
+  const openEditTeam = (team: Team) => {
+    const memberIds = employees
+      .filter((e) => (e.teamId ?? defaultTeamId) === team.id)
+      .map((e) => e.id);
+    setTeamForm({
+      id: team.id,
+      name: team.name,
+      description: team.description,
+      color: team.color,
+      minPresentEmployees: team.minPresentEmployees,
+      memberIds,
+    });
+    setTeamFormOpen(true);
+    setTeamMessage(null);
+  };
+
+  const toggleTeamMember = (empId: string) => {
+    setTeamForm((prev) => {
+      const current = prev.memberIds ?? [];
+      const exists = current.includes(empId);
+      return {
+        ...prev,
+        memberIds: exists ? current.filter((id) => id !== empId) : [...current, empId],
+      };
+    });
+  };
+
+  const handleTeamSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingTeam(true);
+    setTeamMessage(null);
+    try {
+      await onSaveTeam(teamForm);
+      setTeamFormOpen(false);
+      setTeamMessage(teamForm.id ? 'Team wurde aktualisiert.' : 'Neues Team wurde erstellt.');
+    } catch (err) {
+      setTeamMessage(err instanceof Error ? err.message : 'Fehler beim Speichern des Teams.');
+    } finally {
+      setSavingTeam(false);
+    }
+  };
+
+  const handleTeamDelete = async (team: Team) => {
+    const memberCount = employees.filter((e) => (e.teamId ?? defaultTeamId) === team.id).length;
+    const fallbackName = teams.find((t) => t.id !== team.id)?.name ?? 'ein anderes Team';
+    const confirmMsg =
+      memberCount > 0
+        ? `Team „${team.name}“ wirklich löschen? ${memberCount} Mitarbeiter werden automatisch nach „${fallbackName}“ verschoben.`
+        : `Team „${team.name}“ wirklich löschen?`;
+    if (!window.confirm(confirmMsg)) return;
+    setTeamMessage(null);
+    try {
+      await onDeleteTeam(team.id);
+      if (teamFilterId === team.id) setTeamFilterId('all');
+      setTeamMessage(`Team „${team.name}“ wurde gelöscht.`);
+    } catch (err) {
+      setTeamMessage(err instanceof Error ? err.message : 'Team konnte nicht gelöscht werden.');
+    }
+  };
+
+  const openEditEmployee = (emp: Employee) => {
+    setEmpForm({
+      id: emp.id,
+      name: emp.name,
+      email: emp.email,
+      password: '',
+      role: emp.role,
+      teamId: emp.teamId && teamMap.has(emp.teamId) ? emp.teamId : defaultTeamId,
+      department: emp.department,
+      position: emp.position,
+      annualAllowance: emp.annualAllowance,
+      carryoverDays: emp.carryoverDays,
+      workingDays: emp.workingDays,
+      color: emp.color,
+      isActive: emp.isActive,
+    });
+    setFormOpen(true);
+    setEmpMessage(null);
+    employeeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const openNewEmployee = (presetTeamId?: string) => {
+    setEmpForm({
+      name: '',
+      email: '',
+      password: '',
+      role: 'employee',
+      teamId: presetTeamId && teamMap.has(presetTeamId) ? presetTeamId : defaultTeamId,
+      department: presetTeamId ? (teamMap.get(presetTeamId)?.name ?? 'Team') : 'Betrieb',
+      position: 'Mitarbeiter/in',
+      annualAllowance: 30,
+      carryoverDays: 0,
+      workingDays: [1, 2, 3, 4, 5],
+      color: COLOR_PRESETS[employees.length % COLOR_PRESETS.length],
+    });
+    setFormOpen(true);
+    setEmpMessage(null);
+    employeeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const toggleWorkingDay = (day: IsoWeekday) => {
+    setEmpForm((prev) => {
+      const exists = prev.workingDays.includes(day);
+      const next = exists
+        ? prev.workingDays.filter((d) => d !== day)
+        : [...prev.workingDays, day].sort((a, b) => a - b);
+      return { ...prev, workingDays: next.length > 0 ? next : prev.workingDays };
+    });
+  };
+
+  const handleEmpSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingEmp(true);
+    setEmpMessage(null);
+    try {
+      await onSaveEmployee(empForm);
+      setFormOpen(false);
+      setEmpMessage('Mitarbeiterdaten wurden gespeichert.');
+    } catch (err) {
+      setEmpMessage(err instanceof Error ? err.message : 'Fehler beim Speichern.');
+    } finally {
+      setSavingEmp(false);
+    }
+  };
+
+  const handleInlineCreateTeam = async () => {
+    const trimmed = inlineTeamName.trim();
+    if (!trimmed) {
+      setSettingsMessage('Bitte einen Namen für das neue Team eingeben.');
+      return;
+    }
+    setCreatingInlineTeam(true);
+    setSettingsMessage(null);
+    try {
+      await onSaveTeam({
+        name: trimmed,
+        description: inlineTeamDesc.trim(),
+        color: COLOR_PRESETS[teams.length % COLOR_PRESETS.length],
+        minPresentEmployees: Math.max(0, Number(inlineTeamMinPresent)),
+        memberIds: [],
+      });
+      setTeamName(trimmed);
+      setInlineTeamName('');
+      setInlineTeamDesc('');
+      setInlineTeamMinPresent(1);
+      setInlineCreateTeamOpen(false);
+      setCustomOrgMode(false);
+      setSettingsMessage(`Neues Team „${trimmed}“ wurde erstellt und ausgewählt.`);
+    } catch (err) {
+      setSettingsMessage(err instanceof Error ? err.message : 'Team konnte nicht erstellt werden.');
+    } finally {
+      setCreatingInlineTeam(false);
+    }
+  };
+
+  const handleSettingsSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setSavingSettings(true);
+    setSettingsMessage(null);
+    try {
+      await onSaveSettings({
+        teamName,
+        defaultState,
+        minPresentEmployees: minPresent,
+        halfDayChristmasEve: halfXmas,
+        halfDayNewYearsEve: halfNye,
+      });
+      setSettingsMessage('Team- & Feiertags-Einstellungen gespeichert.');
+    } catch (err) {
+      setSettingsMessage(err instanceof Error ? err.message : 'Fehler beim Speichern.');
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Teams Management Section */}
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Layers className="w-4 h-4 text-blue-600" />
+            <h3 className="font-semibold text-slate-900">
+              Teams verwalten ({teams.length})
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={openNewTeam}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer self-start sm:self-auto"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Neues Team
+          </button>
+        </div>
+
+        {teamMessage && (
+          <div className="mx-5 mt-4 rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-800">
+            {teamMessage}
+          </div>
+        )}
+
+        {teamFormOpen && (
+          <form
+            onSubmit={handleTeamSubmit}
+            className="m-5 p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-semibold text-slate-900 text-sm">
+                {teamForm.id ? 'Team bearbeiten' : 'Neues Team erstellen'}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setTeamFormOpen(false)}
+                className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                Schließen
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Teamname</label>
+                <input
+                  required
+                  value={teamForm.name}
+                  onChange={(e) => setTeamForm({ ...teamForm, name: e.target.value })}
+                  placeholder="z. B. Außendienst Nord"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="lg:col-span-2">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Beschreibung (optional)
+                </label>
+                <input
+                  value={teamForm.description}
+                  onChange={(e) => setTeamForm({ ...teamForm, description: e.target.value })}
+                  placeholder="z. B. Technik, Wartung & Bereitschaft"
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Mindestbesetzung
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  max="50"
+                  value={teamForm.minPresentEmployees}
+                  onChange={(e) =>
+                    setTeamForm({ ...teamForm, minPresentEmployees: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1.5">Team-Farbe</label>
+              <div className="flex items-center gap-2">
+                {COLOR_PRESETS.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setTeamForm({ ...teamForm, color: c })}
+                    className={`w-6 h-6 rounded-full cursor-pointer ${
+                      teamForm.color === c ? 'ring-2 ring-offset-2 ring-slate-900' : ''
+                    }`}
+                    style={{ backgroundColor: c }}
+                  />
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-medium text-slate-600 mb-1.5">
+                Mitarbeiter diesem Team zuweisen (bestehende Mitarbeiter direkt hinzufügen/verschieben)
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-52 overflow-y-auto pr-1">
+                {employees.map((emp) => {
+                  const checked = (teamForm.memberIds ?? []).includes(emp.id);
+                  const currentTeam = emp.teamId ? teamMap.get(emp.teamId) : undefined;
+                  const fromOtherTeam = currentTeam && currentTeam.id !== teamForm.id;
+
+                  return (
+                    <label
+                      key={emp.id}
+                      className={`flex items-start gap-2 rounded-lg border px-3 py-2 text-xs cursor-pointer transition ${
+                        checked
+                          ? 'bg-blue-50 border-blue-300 text-blue-950'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleTeamMember(emp.id)}
+                        className="mt-0.5 rounded border-slate-300 text-blue-600"
+                      />
+                      <span className="min-w-0">
+                        <span className="font-semibold block truncate">{emp.name}</span>
+                        <span className="text-[11px] text-slate-500 block truncate">
+                          {fromOtherTeam ? `aktuell: ${currentTeam.name}` : emp.department}
+                        </span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setTeamFormOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 cursor-pointer"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                disabled={savingTeam}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingTeam ? 'Speichere…' : 'Team speichern'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {teams.map((team) => {
+            const members = employees.filter((e) => (e.teamId ?? defaultTeamId) === team.id);
+            return (
+              <div
+                key={team.id}
+                style={{
+                  borderLeft: `4px solid ${team.color}`,
+                  backgroundColor: hexToRgba(team.color, 0.04),
+                }}
+                className="rounded-xl border border-slate-200 p-4 flex flex-col justify-between gap-3"
+              >
+                <div className="space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="font-bold text-slate-900 truncate">{team.name}</h4>
+                      {team.description && (
+                        <p className="text-xs text-slate-600 mt-0.5">{team.description}</p>
+                      )}
+                    </div>
+                    <span className="shrink-0 text-[11px] font-semibold text-slate-700 bg-white border border-slate-200 px-2 py-0.5 rounded-full">
+                      Min. {team.minPresentEmployees} anwesend
+                    </span>
+                  </div>
+
+                  <div>
+                    <div className="text-[11px] font-medium text-slate-500 mb-1.5">
+                      {members.length} {members.length === 1 ? 'Mitarbeiter' : 'Mitarbeiter'}
+                    </div>
+                    {members.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">Noch keine Mitarbeiter zugewiesen.</p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5">
+                        {members.map((m) => (
+                          <span
+                            key={m.id}
+                            className="inline-flex items-center gap-1.5 text-[11px] font-medium bg-white border border-slate-200 text-slate-800 px-2 py-0.5 rounded-full"
+                          >
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: m.color }}
+                            />
+                            {m.name}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-200/70">
+                  <button
+                    type="button"
+                    onClick={() => openNewEmployee(team.id)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5 text-blue-600" />
+                    Mitarbeiter
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditTeam(team)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    Bearbeiten
+                  </button>
+                  {teams.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleTeamDelete(team)}
+                      className="ml-auto inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-rose-200 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Löschen
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Employees Section */}
+      <section
+        ref={employeeSectionRef}
+        className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
+      >
+        <div className="px-5 py-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Users className="w-4 h-4 text-blue-600" />
+            <h3 className="font-semibold text-slate-900">
+              Mitarbeiter, Arbeitszeitmodelle & Urlaubskontingente
+            </h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={teamFilterId}
+              onChange={(e) => setTeamFilterId(e.target.value)}
+              aria-label="Nach Team filtern"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+            >
+              <option value="all">Alle Teams ({employees.length})</option>
+              {teams.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({employees.filter((e) => (e.teamId ?? defaultTeamId) === t.id).length})
+                </option>
+              ))}
+            </select>
+
+            {mode === 'demo' && (
+              <button
+                type="button"
+                onClick={onResetDemo}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Demo zurücksetzen
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => openNewEmployee(teamFilterId !== 'all' ? teamFilterId : undefined)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Mitarbeiter anlegen
+            </button>
+          </div>
+        </div>
+
+        {empMessage && (
+          <div className="mx-5 mt-4 rounded-lg bg-blue-50 border border-blue-200 px-3 py-2 text-xs text-blue-800">
+            {empMessage}
+          </div>
+        )}
+
+        {formOpen && (
+          <form
+            onSubmit={handleEmpSubmit}
+            className="m-5 p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h4 className="font-semibold text-slate-900 text-sm">
+                {empForm.id ? 'Mitarbeiter bearbeiten' : 'Neuen Mitarbeiter anlegen'}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                Schließen
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Name</label>
+                <input
+                  required
+                  value={empForm.name}
+                  onChange={(e) => setEmpForm({ ...empForm, name: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">E-Mail</label>
+                <input
+                  required
+                  type="email"
+                  value={empForm.email}
+                  onChange={(e) => setEmpForm({ ...empForm, email: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  {empForm.id ? 'Neues Passwort (optional)' : 'Start-Passwort'}
+                </label>
+                <input
+                  type="password"
+                  required={!empForm.id && mode === 'postgres'}
+                  value={empForm.password ?? ''}
+                  onChange={(e) => setEmpForm({ ...empForm, password: e.target.value })}
+                  placeholder={empForm.id ? 'Unverändert lassen' : 'mind. 6 Zeichen'}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Team</label>
+                <select
+                  value={empForm.teamId}
+                  onChange={(e) => setEmpForm({ ...empForm, teamId: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  {teams.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Rolle</label>
+                <select
+                  value={empForm.role}
+                  onChange={(e) => setEmpForm({ ...empForm, role: e.target.value as Role })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                >
+                  <option value="employee">Mitarbeiter</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Abteilung</label>
+                <input
+                  value={empForm.department}
+                  onChange={(e) => setEmpForm({ ...empForm, department: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="employee-position-select"
+                  className="block text-xs font-medium text-slate-600 mb-1"
+                >
+                  Position
+                </label>
+                <select
+                  id="employee-position-select"
+                  value={empForm.position}
+                  onChange={(e) => setEmpForm({ ...empForm, position: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+                >
+                  {empForm.position &&
+                    !POSITION_OPTIONS.includes(
+                      empForm.position as (typeof POSITION_OPTIONS)[number],
+                    ) && <option value={empForm.position}>{empForm.position} (aktuell)</option>}
+                  {POSITION_OPTIONS.map((option) => (
+                    <option key={option} value={option}>
+                      {option}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Jahresurlaub (Tage)
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={empForm.annualAllowance}
+                  onChange={(e) =>
+                    setEmpForm({ ...empForm, annualAllowance: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">
+                  Resturlaub Vorjahr
+                </label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  value={empForm.carryoverDays}
+                  onChange={(e) =>
+                    setEmpForm({ ...empForm, carryoverDays: Number(e.target.value) })
+                  }
+                  className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-600 mb-1">Farbe</label>
+                <div className="flex items-center gap-2 pt-1.5">
+                  {COLOR_PRESETS.map((c) => (
+                    <button
+                      key={c}
+                      type="button"
+                      onClick={() => setEmpForm({ ...empForm, color: c })}
+                      className={`w-6 h-6 rounded-full cursor-pointer ${
+                        empForm.color === c ? 'ring-2 ring-offset-2 ring-slate-900' : ''
+                      }`}
+                      style={{ backgroundColor: c }}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <span className="block text-xs font-medium text-slate-600 mb-1.5">
+                Arbeitstage (für Vollzeit & Teilzeit-Berechnung)
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {ALL_ISO_WEEKDAYS.map((day) => {
+                  const active = empForm.workingDays.includes(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      onClick={() => toggleWorkingDay(day)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
+                      }`}
+                    >
+                      {WEEKDAY_SHORT_DE[day]}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setFormOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 cursor-pointer"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="submit"
+                disabled={savingEmp}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer disabled:opacity-50"
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingEmp ? 'Speichere…' : 'Speichern'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
+              <tr>
+                <th className="text-left px-5 py-3 font-medium">Mitarbeiter</th>
+                <th className="text-left px-4 py-3 font-medium">Team</th>
+                <th className="text-left px-4 py-3 font-medium">Rolle</th>
+                <th className="text-left px-4 py-3 font-medium">Arbeitszeit</th>
+                <th className="text-right px-4 py-3 font-medium">Anspruch {currentYear}</th>
+                <th className="text-right px-4 py-3 font-medium">Verbleibend</th>
+                <th className="text-right px-5 py-3 font-medium">Aktion</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {filteredEmployees.map((emp) => {
+                const bal = calculateVacationBalance(emp, absences, currentYear, settings);
+                const empTeam = teamMap.get(emp.teamId ?? defaultTeamId);
+                return (
+                  <tr key={emp.id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-3">
+                      <div className="font-medium text-slate-900">{emp.name}</div>
+                      <div className="text-xs text-slate-500">
+                        {emp.email} · {emp.department}
+                      </div>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {empTeam ? (
+                        <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
+                          <span
+                            className="w-2 h-2 rounded-full"
+                            style={{ backgroundColor: empTeam.color }}
+                          />
+                          {empTeam.name}
+                        </span>
+                      ) : (
+                        <span className="text-xs text-slate-400">–</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3">
+                      <span
+                        className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
+                          emp.role === 'admin'
+                            ? 'bg-slate-900 text-white'
+                            : 'bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        {emp.role === 'admin' ? 'Admin' : 'Mitarbeiter'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-xs text-slate-700">
+                      {formatWorkingDaysCompact(emp.workingDays)}
+                    </td>
+                    <td className="px-4 py-3 text-right text-slate-700">
+                      {formatDaysDe(bal.totalAllowance)}
+                    </td>
+                    <td className="px-4 py-3 text-right font-semibold text-emerald-700">
+                      {formatDaysDe(bal.remainingDays)}
+                    </td>
+                    <td className="px-5 py-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => openEditEmployee(emp)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                        Bearbeiten
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {/* Team & Holiday Settings */}
+      <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
+        <div className="flex items-center gap-2 mb-4">
+          <Settings className="w-4 h-4 text-blue-600" />
+          <h3 className="font-semibold text-slate-900">Organisation & Feiertags-Einstellungen</h3>
+        </div>
+
+        <form onSubmit={handleSettingsSubmit} className="space-y-4 max-w-2xl">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label
+                htmlFor="org-display-name-select"
+                className="block text-sm font-medium text-slate-700 mb-1"
+              >
+                Organisations- / Anzeigename
+              </label>
+              <select
+                id="org-display-name-select"
+                value={
+                  inlineCreateTeamOpen
+                    ? '__create_team__'
+                    : customOrgMode
+                      ? '__custom_name__'
+                      : teamName
+                }
+                onChange={(e) => {
+                  const val = e.target.value;
+                  if (val === '__create_team__') {
+                    setInlineCreateTeamOpen(true);
+                    setCustomOrgMode(false);
+                    setSettingsMessage(null);
+                  } else if (val === '__custom_name__') {
+                    setCustomOrgMode(true);
+                    setInlineCreateTeamOpen(false);
+                  } else {
+                    setTeamName(val);
+                    setInlineCreateTeamOpen(false);
+                    setCustomOrgMode(false);
+                  }
+                }}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500"
+              >
+                {!teams.some((t) => t.name === teamName) && teamName && (
+                  <option value={teamName}>{teamName} (aktuell)</option>
+                )}
+                {teams.map((t) => (
+                  <option key={t.id} value={t.name}>
+                    {t.name}
+                  </option>
+                ))}
+                <option value="__create_team__">+ Weiteres Team erstellen…</option>
+                <option value="__custom_name__">✎ Eigenen Namen eingeben…</option>
+              </select>
+
+              {customOrgMode && (
+                <div className="mt-2 flex items-center gap-2">
+                  <input
+                    value={teamName}
+                    onChange={(e) => setTeamName(e.target.value)}
+                    placeholder="Eigener Organisationsname"
+                    className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCustomOrgMode(false)}
+                    className="px-2.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Fertig
+                  </button>
+                </div>
+              )}
+
+              {inlineCreateTeamOpen && (
+                <div className="mt-2.5 rounded-xl bg-blue-50/70 border border-blue-200 p-3.5 space-y-2.5">
+                  <div className="text-xs font-semibold text-blue-950">
+                    Weiteres Team erstellen
+                  </div>
+                  <input
+                    type="text"
+                    value={inlineTeamName}
+                    onChange={(e) => setInlineTeamName(e.target.value)}
+                    placeholder="Teamname (z. B. Außendienst Nord)"
+                    className="w-full rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-sm"
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={inlineTeamDesc}
+                      onChange={(e) => setInlineTeamDesc(e.target.value)}
+                      placeholder="Beschreibung (optional)"
+                      className="sm:col-span-2 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      max="50"
+                      value={inlineTeamMinPresent}
+                      onChange={(e) => setInlineTeamMinPresent(Number(e.target.value))}
+                      title="Mindestbesetzung"
+                      aria-label="Mindestbesetzung"
+                      className="rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-xs"
+                    />
+                  </div>
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInlineCreateTeamOpen(false);
+                        setInlineTeamName('');
+                        setInlineTeamDesc('');
+                      }}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Abbrechen
+                    </button>
+                    <button
+                      type="button"
+                      disabled={creatingInlineTeam}
+                      onClick={handleInlineCreateTeam}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      {creatingInlineTeam ? 'Erstelle…' : 'Team erstellen'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Standard-Bundesland (Feiertage)
+              </label>
+              <select
+                value={defaultState}
+                onChange={(e) => setDefaultState(e.target.value as FederalState)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+              >
+                {FEDERAL_STATES.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name} ({s.code})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">
+                Globale Mindestbesetzung (bei „Alle Teams“)
+              </label>
+              <input
+                type="number"
+                min="0"
+                max="50"
+                value={minPresent}
+                onChange={(e) => setMinPresent(Number(e.target.value))}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <p className="text-xs text-slate-500 mt-1">
+                Pro Team gilt jeweils die eigene Mindestbesetzung oben.
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-1">
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={halfXmas}
+                onChange={(e) => setHalfXmas(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              Heiligabend (24.12.) als halben Urlaubstag (0,5) werten
+            </label>
+            <label className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={halfNye}
+                onChange={(e) => setHalfNye(e.target.checked)}
+                className="rounded border-slate-300 text-blue-600"
+              />
+              Silvester (31.12.) als halben Urlaubstag (0,5) werten
+            </label>
+          </div>
+
+          {settingsMessage && (
+            <div className="rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs text-emerald-800">
+              {settingsMessage}
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={savingSettings}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+          >
+            <Save className="w-4 h-4" />
+            {savingSettings ? 'Speichere…' : 'Einstellungen speichern'}
+          </button>
+        </form>
+      </section>
+    </div>
+  );
+}
