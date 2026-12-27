@@ -14,6 +14,7 @@ import {
   Sparkles,
   Trash2,
   UserCog,
+  Users,
   X,
 } from 'lucide-react';
 import { buildAbsenceHistory, mergeAuditTimeline } from '../../shared/history';
@@ -52,6 +53,8 @@ interface DashboardViewProps {
   absences: Absence[];
   auditLogs: AuditLogEntry[];
   settings: TeamSettings;
+  sectionTab?: 'requests' | 'history';
+  onSectionTabChange?: (tab: 'requests' | 'history') => void;
   onOpenNewModal: () => void;
   onOpenAbsenceDetail: (absence: Absence, startInEdit?: boolean) => void;
   onDecideAbsence: (id: string, action: 'approve' | 'reject' | 'cancel') => Promise<void>;
@@ -115,6 +118,8 @@ export function DashboardView({
   absences,
   auditLogs,
   settings,
+  sectionTab: controlledSectionTab,
+  onSectionTabChange,
   onOpenNewModal,
   onOpenAbsenceDetail,
   onDecideAbsence,
@@ -123,7 +128,12 @@ export function DashboardView({
   const currentYear = Number(todayIso.slice(0, 4));
   const balance = calculateVacationBalance(currentUser, absences, currentYear, settings);
 
-  const [sectionTab, setSectionTab] = useState<'requests' | 'history'>('requests');
+  const [internalSectionTab, setInternalSectionTab] = useState<'requests' | 'history'>('requests');
+  const sectionTab = controlledSectionTab ?? internalSectionTab;
+  const setSectionTab = (next: 'requests' | 'history') => {
+    setInternalSectionTab(next);
+    onSectionTabChange?.(next);
+  };
   const [statusFilter, setStatusFilter] = useState<AbsenceStatus | 'all'>('all');
   const [yearFilter, setYearFilter] = useState<string>('all');
   const [requestsScope, setRequestsScope] = useState<'mine' | 'team'>('mine');
@@ -218,17 +228,56 @@ export function DashboardView({
 
   const ownAbsenceCount = absences.filter((a) => a.employeeId === currentUser.id).length;
 
+  const todayTeamPresence = useMemo(() => {
+    const todayDow = getIsoWeekday(todayIso);
+    const defaultTeamId = teams[0]?.id;
+    const activeCountableAbsences = absences.filter(
+      (a) =>
+        (a.status === 'approved' || a.status === 'pending') &&
+        a.type !== 'remote' &&
+        a.startDate <= todayIso &&
+        todayIso <= a.endDate,
+    );
+
+    return teams.map((team) => {
+      const members = employees.filter(
+        (e) => e.isActive && (e.teamId ?? defaultTeamId) === team.id,
+      );
+      const scheduled = members.filter((e) => e.workingDays.includes(todayDow));
+      const basePool = scheduled.length > 0 ? scheduled : members;
+      const absentCount = basePool.filter((e) =>
+        activeCountableAbsences.some((a) => a.employeeId === e.id),
+      ).length;
+      const presentCount = Math.max(0, basePool.length - absentCount);
+      return {
+        team,
+        total: basePool.length,
+        present: presentCount,
+      };
+    });
+  }, [teams, employees, absences, todayIso]);
+
+  const usedPercent = Math.max(
+    0,
+    Math.min(
+      100,
+      balance.totalAllowance > 0
+        ? ((balance.usedDays + balance.pendingDays) / balance.totalAllowance) * 100
+        : 0,
+    ),
+  );
+
   return (
     <div className="space-y-6">
       {/* Header row */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="bg-white rounded-2xl border border-[#DDE3EC] px-5 py-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-slate-900">
+          <h2 className="text-xl font-bold text-[#222222]">
             Hallo, {currentUser.name.split(' ')[0]}
           </h2>
           <p className="text-sm text-slate-600 mt-0.5">
-            Dein Urlaubskonto {currentYear} · Feiertage:{' '}
-            <span className="font-medium text-slate-800">
+            Dein Urlaubskonto {currentYear} · Niederlassung Koblenz · Feiertage:{' '}
+            <span className="font-semibold text-[#003B7A]">
               {getStateName(settings.defaultState)} ({settings.defaultState})
             </span>
           </p>
@@ -236,18 +285,18 @@ export function DashboardView({
         <button
           type="button"
           onClick={onOpenNewModal}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 text-white px-4 py-2.5 text-sm font-semibold shadow-sm hover:bg-blue-700 transition cursor-pointer"
+          className="lg:hidden inline-flex items-center justify-center gap-2 rounded-lg bg-[#FBBA00] text-[#003B7A] px-4 py-2.5 text-sm font-bold shadow-xs hover:bg-[#E5A900] transition cursor-pointer"
         >
           <Plus className="w-4 h-4" />
           Abwesenheit eintragen
         </button>
       </div>
 
-      {/* Vacation KPI Cards */}
+      {/* Vacation KPI Cards (Variante A content + DACHSER top accent bars) */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <div className="bg-white rounded-2xl border border-[#DDE3EC] border-t-4 border-t-[#003B7A] p-5 shadow-xs">
           <div className="text-xs font-medium text-slate-500">Gesamtanspruch {currentYear}</div>
-          <div className="text-2xl font-bold text-slate-900 mt-1">
+          <div className="text-2xl font-bold text-[#222222] mt-1">
             {formatDaysDe(balance.totalAllowance)}
           </div>
           <div className="text-xs text-slate-500 mt-1">
@@ -255,40 +304,33 @@ export function DashboardView({
           </div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <div className="bg-white rounded-2xl border border-[#DDE3EC] border-t-4 border-t-[#004B9B] p-5 shadow-xs">
           <div className="text-xs font-medium text-slate-500">Genehmigt</div>
-          <div className="text-2xl font-bold text-blue-600 mt-1">
+          <div className="text-2xl font-bold text-[#004B9B] mt-1">
             {formatDaysDe(balance.usedDays)}
           </div>
           <div className="text-xs text-slate-500 mt-1">Nur Erholungsurlaub abgezogen</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
+        <div className="bg-white rounded-2xl border border-[#DDE3EC] border-t-4 border-t-[#FBBA00] p-5 shadow-xs">
           <div className="text-xs font-medium text-slate-500">Ausstehend</div>
-          <div className="text-2xl font-bold text-amber-600 mt-1">
+          <div className="text-2xl font-bold text-[#B45309] mt-1">
             {formatDaysDe(balance.pendingDays)}
           </div>
           <div className="text-xs text-slate-500 mt-1">Wartet auf Freigabe</div>
         </div>
 
-        <div className="bg-white rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
-          <div className="text-xs font-medium text-emerald-800">Noch verfügbar</div>
-          <div className="text-2xl font-bold text-emerald-700 mt-1">
+        <div className="bg-white rounded-2xl border border-[#DDE3EC] border-t-4 border-t-[#60ACE3] p-5 shadow-xs">
+          <div className="text-xs font-medium text-slate-500">Noch verfügbar</div>
+          <div className="text-2xl font-bold text-[#003B7A] mt-1">
             {formatDaysDe(balance.remainingDays)}
           </div>
-          <div className="w-full h-1.5 bg-emerald-100 rounded-full mt-2 overflow-hidden">
+          <div className="w-full h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden">
             <div
-              className="h-full bg-emerald-500 rounded-full"
+              className="h-full rounded-full"
               style={{
-                width: `${Math.max(
-                  0,
-                  Math.min(
-                    100,
-                    balance.totalAllowance > 0
-                      ? ((balance.usedDays + balance.pendingDays) / balance.totalAllowance) * 100
-                      : 0,
-                  ),
-                )}%`,
+                width: `${usedPercent}%`,
+                background: 'linear-gradient(90deg, #004B9B 0%, #FBBA00 100%)',
               }}
             />
           </div>
@@ -297,11 +339,11 @@ export function DashboardView({
 
       {/* Admin 1-Click Approval Queue */}
       {currentUser.role === 'admin' && (
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <section className="bg-white rounded-2xl border border-[#DDE3EC] border-l-4 border-l-[#FBBA00] shadow-xs overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-amber-600" />
-              <h3 className="font-semibold text-slate-900">
+              <Clock className="w-4 h-4 text-[#B45309]" />
+              <h3 className="font-semibold text-[#222222]">
                 Offene Freigaben ({pendingApprovals.length})
               </h3>
             </div>
@@ -448,10 +490,10 @@ export function DashboardView({
       {/* Lower 2-column grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Own Absences + Complete History */}
-        <section className="lg:col-span-2 bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+        <section className="lg:col-span-2 bg-white rounded-2xl border border-[#DDE3EC] shadow-xs overflow-hidden">
           <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div className="flex items-center gap-2">
-              <CalendarCheck2 className="w-4 h-4 text-blue-600" />
+              <CalendarCheck2 className="w-4 h-4 text-[#004B9B]" />
               <h3 className="font-semibold text-slate-900">Meine Anträge &amp; Abwesenheiten</h3>
             </div>
 
@@ -831,50 +873,87 @@ export function DashboardView({
           )}
         </section>
 
-        {/* Upcoming RLP Holidays */}
-        <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden self-start">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-violet-600" />
-            <h3 className="font-semibold text-slate-900">
-              Nächste Feiertage ({settings.defaultState})
-            </h3>
-          </div>
-          <ul className="divide-y divide-slate-100">
-            {upcomingHolidays.map((h) => {
-              const dow = getIsoWeekday(h.date);
-              const isBridgeHint = dow === 2 || dow === 4;
-              const weekdayLabels: Record<number, string> = {
-                1: 'Mo',
-                2: 'Di',
-                3: 'Mi',
-                4: 'Do',
-                5: 'Fr',
-                6: 'Sa',
-                7: 'So',
-              };
-              return (
-                <li key={h.date} className="px-5 py-3 flex items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-medium text-slate-900">{h.name}</div>
-                    <div className="text-xs text-slate-500">
-                      {weekdayLabels[dow]}, {formatDateDe(h.date)}
-                      {h.isStateSpecific && (
-                        <span className="ml-1.5 text-[10px] font-semibold uppercase text-violet-700 bg-violet-50 border border-violet-200 px-1.5 py-0.5 rounded">
-                          RLP/Land
-                        </span>
-                      )}
+        {/* Right column: Live team presence + Upcoming RLP Holidays */}
+        <div className="space-y-6 self-start">
+          <section className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <Users className="w-4 h-4 text-[#004B9B]" />
+              <h3 className="font-semibold text-[#222222]">
+                Anwesenheit heute · Koblenz
+              </h3>
+            </div>
+            <div className="p-5 space-y-3.5">
+              {todayTeamPresence.map(({ team, total, present }) => {
+                const pct = total > 0 ? Math.round((present / total) * 100) : 0;
+                return (
+                  <div key={team.id} className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-semibold text-[#222222] truncate">
+                        {team.name}
+                      </span>
+                      <span className="text-slate-600 whitespace-nowrap">
+                        <strong className="text-[#003B7A]">{present}</strong> / {total} anwesend
+                      </span>
+                    </div>
+                    <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[#004B9B] rounded-full transition-all"
+                        style={{ width: `${pct}%` }}
+                      />
                     </div>
                   </div>
-                  {isBridgeHint && (
-                    <span className="text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full shrink-0">
-                      Brückentag
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
+                );
+              })}
+              <div className="pt-1 text-[11px] text-slate-500">
+                Aktueller Stand: {formatDateDe(todayIso)}
+              </div>
+            </div>
+          </section>
+
+          <section className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-[#004B9B]" />
+              <h3 className="font-semibold text-[#222222]">
+                Nächste Feiertage ({settings.defaultState})
+              </h3>
+            </div>
+            <ul className="divide-y divide-slate-100">
+              {upcomingHolidays.map((h) => {
+                const dow = getIsoWeekday(h.date);
+                const isBridgeHint = dow === 2 || dow === 4;
+                const weekdayLabels: Record<number, string> = {
+                  1: 'Mo',
+                  2: 'Di',
+                  3: 'Mi',
+                  4: 'Do',
+                  5: 'Fr',
+                  6: 'Sa',
+                  7: 'So',
+                };
+                return (
+                  <li key={h.date} className="px-5 py-3 flex items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-medium text-[#222222]">{h.name}</div>
+                      <div className="text-xs text-slate-500">
+                        {weekdayLabels[dow]}, {formatDateDe(h.date)}
+                        {h.isStateSpecific && (
+                          <span className="ml-1.5 text-[10px] font-semibold uppercase text-[#003B7A] bg-[#EBF2FA] border border-[#BFD5EE] px-1.5 py-0.5 rounded">
+                            RLP/Land
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {isBridgeHint && (
+                      <span className="text-[11px] font-semibold text-[#003B7A] bg-[#FFF8E1] border border-[#F7D774] px-2 py-0.5 rounded-full shrink-0">
+                        Brückentag
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </div>
       </div>
     </div>
   );

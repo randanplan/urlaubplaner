@@ -331,7 +331,7 @@ export function AbsenceModal({
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition cursor-pointer disabled:opacity-50"
+              className="px-4 py-2 rounded-lg bg-[#004B9B] text-white text-sm font-semibold hover:bg-[#003B7A] transition cursor-pointer disabled:opacity-50"
             >
               {submitting ? 'Speichere…' : 'Speichern'}
             </button>

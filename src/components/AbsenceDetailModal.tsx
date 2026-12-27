@@ -415,7 +415,7 @@ export function AbsenceDetailModal({
                       setError(null);
                       setEditing(true);
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] transition cursor-pointer"
                   >
                     <Pencil className="w-3.5 h-3.5" />
                     {!isAdmin && absence.status === 'approved'
@@ -676,7 +676,7 @@ export function AbsenceDetailModal({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs sm:text-sm font-semibold hover:bg-blue-700 transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#004B9B] text-white text-xs sm:text-sm font-semibold hover:bg-[#003B7A] transition cursor-pointer disabled:opacity-50"
                 >
                   <Save className="w-4 h-4" />
                   {submitting

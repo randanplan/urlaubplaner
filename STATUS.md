@@ -2,8 +2,8 @@
 
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
-- **Projekt:** Urlaubsplanner (Team & RLP)
-- **Version:** `0.2.1`
+- **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
+- **Version:** `0.2.2`
 - **Letzte Aktualisierung:** 2026-12-27
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
@@ -66,19 +66,27 @@
 - [ ] CSV- / Excel-Export der Jahresübersicht für HR / Lohnbuchhaltung
 - [ ] E-Mail-Benachrichtigungen bei neuen Anträgen, Freigaben & Ablehnungen
 - [ ] Optional: Schulferien Rheinland-Pfalz als dezente Hintergrund-Markierung im Team-Kalender
-- [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – Doku in `main`, Version `v0.2.1` in `release/v0.2.1`)
+- [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – Doku in `main`, `v0.2.1` in `release/v0.2.1`, DACHSER-Redesign `v0.2.2` in `release/v0.2.2`)
 
 ---
 
 ## Bekannte Einschränkungen & Nächste Schritte
 
 1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login unter **Admin → Bearbeiten** mit einem eigenen Passwort versehen werden.
-2. **GitHub-Branch-Stand:** `main` enthält initial nur die drei Dokumentationsdateien (`README.md`, `STATUS.md`, `AGENTS.md`); der vollständige Code-Stand `v0.2.1` liegt auf dem Branch `release/v0.2.1` (bereit für Review/Merge nach `main`).
+2. **GitHub-Branch-Stand:** `main` enthält initial nur die drei Dokumentationsdateien (`README.md`, `STATUS.md`, `AGENTS.md`); `release/v0.2.1` hält Stand `v0.2.1`, und das neue DACHSER-Redesign (`v0.2.2`) liegt auf dem eigenen Branch `release/v0.2.2` (Vercel Preview bereit für Review/Übernahme als Production Branch).
 3. **Passwort-Reset:** Im MVP setzt der Admin Start-Passwörter; ein Self-Service-Reset per E-Mail ist für Phase 2/3 vorgesehen.
 
 ---
 
 ## Changelog
+
+### `0.2.2` – 2026-12-27
+- **DACHSER SE Corporate Design – Niederlassung Koblenz (`#003B7A` / `#004B9B` / `#FBBA00` / `#60ACE3`):**
+  - **Dunkelblaue Platform-Sidebar (Variante B in Variante A, `src/App.tsx`):** Ersetzt die bisherige Top-Navigation durch eine feste dunkelblaue `#003B7A`-Sidebar (`w-60`) mit `DachserLogo` (`src/components/DachserBrand.tsx`), direktem Link auf `Historie`, kompaktem Mobil-Header + Slide-over-Drawer sowie heller Breadcrumb-Topbar (`Urlaubsplanner / <Ansicht>`) mit gelbem **`+ Abwesenheit eintragen`**-CTA (`#FBBA00`).
+  - **Split-Screen-Login (`src/components/LoginView.tsx`):** Zweispaltiges Login im DACHSER-Branding (`#003B7A`→`#004B9B` mit dezenten Routenlinien, Niederlassung Koblenz / `DE-RP`, Teams `Service Ausgang` & `Service Eingang`, `4px`-Abschlusslinie in `#FBBA00`).
+  - **Dashboard & Live-Anwesenheit (`src/components/DashboardView.tsx`):** 4 KPI-Karten mit DACHSER-Akzentleisten (`#003B7A`, `#004B9B`, `#FBBA00`, `#60ACE3`), gelb markierte **„Offene Freigaben“** sowie neue Karte **„Anwesenheit heute · Koblenz“** mit Fortschrittsbalken pro Team. Gesteuerter `sectionTab`-State für Direktaufruf der Historie aus der Sidebar.
+  - **Kalender, Modale & Admin (`TeamCalendarView.tsx`, `AbsenceModal.tsx`, `AbsenceDetailModal.tsx`, `AdminView.tsx`, `src/lib/format.ts`):** DACHSER-Farbzuordnung (`Urlaub` `#004B9B`, `Homeoffice` `#60ACE3`, `Gleitzeit` `#FBBA00`), gelb gestrichelte Hervorhebung für ausstehende Balken (`#FFFBEB` / `#FBBA00` / `#7A5400`), `#004B9B`-Aktuell-Kreis und `#DDE3EC`-Rahmen.
+  - **Qualitätssicherung:** `npm run typecheck`, `npm test` (18/18 Vitest-Tests) und `npm run build` bestanden.
 
 ### `0.2.1` – 2026-12-27
 - **Bearbeiten bei der Genehmigung (Admin):** In **„Offene Freigaben“** (`DashboardView.tsx`) steht neben *Freigeben* und *Ablehnen* jetzt **`Bearbeiten`** bereit. Im Bearbeitungs-Modal kann der Admin Änderungen direkt per **`Speichern`** sichern oder per **`Speichern & freigeben`** in einem Schritt genehmigen (inkl. `Admin-Notiz`).

@@ -312,7 +312,7 @@ export function AdminView({
       <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Layers className="w-4 h-4 text-blue-600" />
+            <Layers className="w-4 h-4 text-[#004B9B]" />
             <h3 className="font-semibold text-slate-900">
               Teams verwalten ({teams.length})
             </h3>
@@ -320,7 +320,7 @@ export function AdminView({
           <button
             type="button"
             onClick={openNewTeam}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer self-start sm:self-auto"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] cursor-pointer self-start sm:self-auto"
           >
             <Plus className="w-3.5 h-3.5" />
             Neues Team
@@ -430,7 +430,7 @@ export function AdminView({
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleTeamMember(emp.id)}
-                        className="mt-0.5 rounded border-slate-300 text-blue-600"
+                        className="mt-0.5 rounded border-slate-300 text-[#004B9B]"
                       />
                       <span className="min-w-0">
                         <span className="font-semibold block truncate">{emp.name}</span>
@@ -520,7 +520,7 @@ export function AdminView({
                     onClick={() => openNewEmployee(team.id)}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 text-xs font-medium text-slate-800 hover:bg-slate-50 cursor-pointer"
                   >
-                    <UserPlus className="w-3.5 h-3.5 text-blue-600" />
+                    <UserPlus className="w-3.5 h-3.5 text-[#004B9B]" />
                     Mitarbeiter
                   </button>
                   <button
@@ -555,7 +555,7 @@ export function AdminView({
       >
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-blue-600" />
+            <Users className="w-4 h-4 text-[#004B9B]" />
             <h3 className="font-semibold text-slate-900">
               Mitarbeiter, Arbeitszeitmodelle & Urlaubskontingente
             </h3>
@@ -588,7 +588,7 @@ export function AdminView({
             <button
               type="button"
               onClick={() => openNewEmployee(teamFilterId !== 'all' ? teamFilterId : undefined)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               Mitarbeiter anlegen
@@ -772,7 +772,7 @@ export function AdminView({
                       onClick={() => toggleWorkingDay(day)}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer transition ${
                         active
-                          ? 'bg-blue-600 text-white border-blue-600'
+                          ? 'bg-[#004B9B] text-white border-[#004B9B]'
                           : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-100'
                       }`}
                     >
@@ -882,7 +882,7 @@ export function AdminView({
       {/* Team & Holiday Settings */}
       <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
         <div className="flex items-center gap-2 mb-4">
-          <Settings className="w-4 h-4 text-blue-600" />
+          <Settings className="w-4 h-4 text-[#004B9B]" />
           <h3 className="font-semibold text-slate-900">Organisation & Feiertags-Einstellungen</h3>
         </div>
 
@@ -998,7 +998,7 @@ export function AdminView({
                       type="button"
                       disabled={creatingInlineTeam}
                       onClick={handleInlineCreateTeam}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] cursor-pointer disabled:opacity-50"
                     >
                       <Plus className="w-3.5 h-3.5" />
                       {creatingInlineTeam ? 'Erstelle…' : 'Team erstellen'}
@@ -1073,7 +1073,7 @@ export function AdminView({
           <button
             type="submit"
             disabled={savingSettings}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 cursor-pointer disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#004B9B] text-white text-sm font-semibold hover:bg-[#003B7A] cursor-pointer disabled:opacity-50"
           >
             <Save className="w-4 h-4" />
             {savingSettings ? 'Speichere…' : 'Einstellungen speichern'}

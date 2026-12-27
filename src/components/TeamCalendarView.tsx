@@ -305,8 +305,8 @@ export function TeamCalendarView({
               onClick={() => setViewMode('month')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 viewMode === 'month'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#003B7A] shadow-xs'
+                  : 'text-slate-600 hover:text-[#003B7A]'
               }`}
             >
               Monat
@@ -316,8 +316,8 @@ export function TeamCalendarView({
               onClick={() => setViewMode('year')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                 viewMode === 'year'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
+                  ? 'bg-white text-[#003B7A] shadow-xs'
+                  : 'text-slate-600 hover:text-[#003B7A]'
               }`}
             >
               Jahr
@@ -329,25 +329,25 @@ export function TeamCalendarView({
               type="button"
               onClick={handlePrev}
               aria-label={isYearView ? 'Vorheriges Jahr' : 'Vorheriger Monat'}
-              className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+              className="p-2 rounded-lg border border-[#DDE3EC] hover:bg-slate-50 cursor-pointer"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
-            <div className="min-w-[140px] sm:min-w-[155px] text-center font-bold text-slate-900 text-sm sm:text-base">
+            <div className="min-w-[140px] sm:min-w-[155px] text-center font-bold text-[#222222] text-sm sm:text-base">
               {isYearView ? `Jahr ${year}` : `${MONTH_NAMES_DE[monthIndex]} ${year}`}
             </div>
             <button
               type="button"
               onClick={handleNext}
               aria-label={isYearView ? 'Nächstes Jahr' : 'Nächster Monat'}
-              className="p-2 rounded-lg border border-slate-200 hover:bg-slate-50 cursor-pointer"
+              className="p-2 rounded-lg border border-[#DDE3EC] hover:bg-slate-50 cursor-pointer"
             >
               <ChevronRight className="w-4 h-4" />
             </button>
             <button
               type="button"
               onClick={handleToday}
-              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 border border-slate-200 hover:bg-slate-50 cursor-pointer"
+              className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-700 border border-[#DDE3EC] hover:bg-slate-50 cursor-pointer"
             >
               Heute
             </button>
@@ -360,7 +360,7 @@ export function TeamCalendarView({
               value={teamFilter}
               onChange={(e) => setTeamFilter(e.target.value)}
               aria-label="Team filtern"
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="rounded-lg border border-[#DDE3EC] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#004B9B]/20"
             >
               <option value="all">Alle Teams ({teams.length})</option>
               {teams.map((t) => (
@@ -376,7 +376,7 @@ export function TeamCalendarView({
             <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value as AbsenceType | 'all')}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="rounded-lg border border-[#DDE3EC] bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#004B9B]/20"
             >
               <option value="all">Alle Abwesenheitsarten</option>
               {(Object.keys(ABSENCE_TYPE_META) as AbsenceType[]).map((t) => (
@@ -387,12 +387,12 @@ export function TeamCalendarView({
             </select>
           </div>
 
-          <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 cursor-pointer select-none">
+          <label className="inline-flex items-center gap-1.5 text-xs text-slate-700 px-2.5 py-1.5 rounded-lg border border-[#DDE3EC] bg-slate-50 cursor-pointer select-none">
             <input
               type="checkbox"
               checked={showPending}
               onChange={(e) => setShowPending(e.target.checked)}
-              className="rounded border-slate-300 text-blue-600"
+              className="rounded border-slate-300 text-[#004B9B]"
             />
             Ausstehende anzeigen
           </label>
@@ -403,8 +403,8 @@ export function TeamCalendarView({
             title="Reihenfolge der Mitarbeiterzeilen anpassen (Drag & Drop oder Pfeiltasten)"
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
               reorderMode
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                ? 'bg-[#003B7A] text-white border-[#003B7A]'
+                : 'bg-white text-slate-700 border-[#DDE3EC] hover:bg-slate-50'
             }`}
           >
             <ArrowUpDown className="w-3.5 h-3.5" />
@@ -415,7 +415,7 @@ export function TeamCalendarView({
             <button
               type="button"
               onClick={handleResetOrder}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#DDE3EC] bg-white text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Standard
@@ -425,7 +425,7 @@ export function TeamCalendarView({
           <button
             type="button"
             onClick={() => onOpenNewModal()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Eintragen
@@ -434,7 +434,7 @@ export function TeamCalendarView({
       </div>
 
       {reorderMode && (
-        <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2 text-xs text-blue-900 flex flex-wrap items-center justify-between gap-2">
+        <div className="rounded-xl bg-[#EEF4FB] border border-[#C6D8EC] px-3.5 py-2 text-xs text-[#003B7A] flex flex-wrap items-center justify-between gap-2">
           <span>
             Sortiermodus aktiv: Zeilen per <strong>Drag &amp; Drop</strong> ziehen oder mit{' '}
             <strong>↑ / ↓</strong> verschieben. Die Anordnung wird für deinen Benutzer gespeichert.
@@ -442,7 +442,7 @@ export function TeamCalendarView({
           <button
             type="button"
             onClick={() => setReorderMode(false)}
-            className="text-xs font-semibold text-blue-800 hover:underline cursor-pointer"
+            className="text-xs font-semibold text-[#003B7A] hover:underline cursor-pointer"
           >
             Fertig
           </button>
@@ -450,7 +450,7 @@ export function TeamCalendarView({
       )}
 
       {/* Timeline Grid */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+      <div className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs overflow-hidden">
         <div className="overflow-x-auto timeline-scroll">
           <table
             className={`w-full border-collapse ${isYearView ? 'min-w-[8200px]' : 'min-w-[920px]'}`}
@@ -458,7 +458,7 @@ export function TeamCalendarView({
             <thead>
               {/* Optional Month Header Row in Year View */}
               {isYearView && (
-                <tr className="bg-slate-100 border-b border-slate-200">
+                <tr className="bg-slate-100 border-b border-[#DDE3EC]">
                   <th
                     className={`sticky left-0 z-20 bg-slate-100 text-left px-2 sm:px-3.5 py-2 text-xs font-semibold text-slate-600 border-r border-slate-300 ${stickyWidthClass}`}
                   >
@@ -474,7 +474,7 @@ export function TeamCalendarView({
                         setMonthIndex(month.monthIndex);
                         setViewMode('month');
                       }}
-                      className="px-2 py-2 text-center text-xs font-bold text-slate-700 border-r-2 border-slate-300 hover:bg-blue-50 hover:text-blue-700 transition cursor-pointer select-none"
+                      className="px-2 py-2 text-center text-xs font-bold text-slate-700 border-r-2 border-slate-300 hover:bg-[#EEF4FB] hover:text-[#003B7A] transition cursor-pointer select-none"
                     >
                       {month.label} {year}
                     </th>
@@ -521,7 +521,7 @@ export function TeamCalendarView({
                           : isWeekend
                             ? 'bg-slate-100 text-slate-400'
                             : isToday
-                              ? 'bg-blue-50 text-blue-700'
+                              ? 'bg-[#EEF4FB] text-[#003B7A]'
                               : 'text-slate-600'
                       }`}
                     >
@@ -537,7 +537,7 @@ export function TeamCalendarView({
                           isYearView ? 'text-[10px]' : 'text-[10px] sm:text-[11px]'
                         } ${
                           isToday
-                            ? 'inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-600 text-white'
+                            ? 'inline-flex items-center justify-center w-5 h-5 rounded-full bg-[#004B9B] text-white'
                             : ''
                         }`}
                       >
@@ -790,16 +790,14 @@ export function TeamCalendarView({
 
                       const dividerClass = connectsLeft
                         ? isPending
-                          ? 'border-l border-dashed opacity-95'
+                          ? 'border-l border-dashed border-[#FBBA00]/70 opacity-95'
                           : 'border-l border-white/40'
                         : '';
 
                       const pendingBorderClass = isPending
-                        ? `bg-white/95 border-y-2 border-dashed ${style?.border ?? ''} ${
-                            style?.text ?? ''
-                          } ${!connectsLeft ? 'border-l-2' : ''} ${
-                            !connectsRight ? 'border-r-2' : ''
-                          }`
+                        ? `bg-[#FFFBEB] border-y-2 border-dashed border-[#FBBA00] text-[#7A5400] ${
+                            !connectsLeft ? 'border-l-2' : ''
+                          } ${!connectsRight ? 'border-r-2' : ''}`
                         : style?.bar ?? '';
 
                       const barLabel = isMutedDay
@@ -874,7 +872,7 @@ export function TeamCalendarView({
         </div>
 
         {/* Legend */}
-        <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600">
+        <div className="px-4 py-3 bg-[#F4F6F9]/70 border-t border-[#DDE3EC] flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-slate-600">
           {(Object.keys(ABSENCE_TYPE_META) as AbsenceType[]).map((t) => (
             <span key={t} className="inline-flex items-center gap-1.5">
               <span className={`w-2.5 h-2.5 rounded-sm ${ABSENCE_BADGE_STYLES[t].dot}`} />
@@ -882,11 +880,11 @@ export function TeamCalendarView({
             </span>
           ))}
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-3.5 h-2.5 rounded-sm border-2 border-dashed border-blue-300 bg-white inline-block" />
+            <span className="w-3.5 h-2.5 rounded-sm border-2 border-dashed border-[#FBBA00] bg-[#FFFBEB] inline-block" />
             Ausstehend
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="w-2.5 h-2.5 rounded-sm bg-blue-600/45 inline-block" />
+            <span className="w-2.5 h-2.5 rounded-sm bg-[#004B9B]/45 inline-block" />
             Wochenende / frei im Zeitraum
           </span>
           <span className="inline-flex items-center gap-1.5">

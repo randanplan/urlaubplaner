@@ -58,18 +58,18 @@ export const ABSENCE_BADGE_STYLES: Record<
   { bg: string; text: string; border: string; bar: string; dot: string }
 > = {
   vacation: {
-    bg: 'bg-blue-50',
-    text: 'text-blue-700',
-    border: 'border-blue-200',
-    bar: 'bg-blue-600 text-white',
-    dot: 'bg-blue-600',
+    bg: 'bg-[#EBF2FA]',
+    text: 'text-[#004B9B]',
+    border: 'border-[#BFD5EE]',
+    bar: 'bg-[#004B9B] text-white',
+    dot: 'bg-[#004B9B]',
   },
   sick: {
     bg: 'bg-rose-50',
     text: 'text-rose-700',
     border: 'border-rose-200',
-    bar: 'bg-rose-500 text-white',
-    dot: 'bg-rose-500',
+    bar: 'bg-rose-600 text-white',
+    dot: 'bg-rose-600',
   },
   special: {
     bg: 'bg-violet-50',
@@ -79,18 +79,18 @@ export const ABSENCE_BADGE_STYLES: Record<
     dot: 'bg-violet-600',
   },
   flextime: {
-    bg: 'bg-amber-50',
-    text: 'text-amber-800',
-    border: 'border-amber-200',
-    bar: 'bg-amber-500 text-white',
-    dot: 'bg-amber-500',
+    bg: 'bg-[#FFF8E1]',
+    text: 'text-[#8A6200]',
+    border: 'border-[#F7D774]',
+    bar: 'bg-[#FBBA00] text-[#003B7A]',
+    dot: 'bg-[#FBBA00]',
   },
   remote: {
-    bg: 'bg-emerald-50',
-    text: 'text-emerald-700',
-    border: 'border-emerald-200',
-    bar: 'bg-emerald-500 text-white',
-    dot: 'bg-emerald-500',
+    bg: 'bg-[#EBF6FD]',
+    text: 'text-[#0C63A3]',
+    border: 'border-[#B6DCF5]',
+    bar: 'bg-[#60ACE3] text-white',
+    dot: 'bg-[#60ACE3]',
   },
 };
 
