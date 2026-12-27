@@ -16,6 +16,7 @@
 | Hoster | Vercel (`randanplan's projects`) |
 | Projektname | `urlaubsplanner` |
 | Projekt-ID | `prj_6kZW8hyarOzcsHmf4DxIS8uGPqpX` |
+| Production Branch | `main` |
 | Deployment-ID | `dpl_5RXjCWkELR1otia2sY461atm4UwS` |
 | Datenbank | Neon Postgres (`urlaubsplanner-db`, Store `store_yOGxhuAJ9OuZxDQy`, Free Tier, `fra1`) |
 | Region | Frankfurt (`fra1`) |
@@ -66,14 +67,14 @@
 - [ ] CSV- / Excel-Export der Jahresübersicht für HR / Lohnbuchhaltung
 - [ ] E-Mail-Benachrichtigungen bei neuen Anträgen, Freigaben & Ablehnungen
 - [ ] Optional: Schulferien Rheinland-Pfalz als dezente Hintergrund-Markierung im Team-Kalender
-- [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – Doku in `main`, `v0.2.1` in `release/v0.2.1`, DACHSER-Redesign `v0.2.2` in `release/v0.2.2`)
+- [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – `release/v0.2.1` & `release/v0.2.2` in `main` gemerged, `main` ist aktiver Vercel Production Branch)
 
 ---
 
 ## Bekannte Einschränkungen & Nächste Schritte
 
 1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login unter **Admin → Bearbeiten** mit einem eigenen Passwort versehen werden.
-2. **GitHub-Branch-Stand:** `main` enthält initial nur die drei Dokumentationsdateien (`README.md`, `STATUS.md`, `AGENTS.md`); `release/v0.2.1` hält Stand `v0.2.1`, und das neue DACHSER-Redesign (`v0.2.2`) liegt auf dem eigenen Branch `release/v0.2.2` (Vercel Preview bereit für Review/Übernahme als Production Branch).
+2. **GitHub-Branch-Stand:** Alle bisherigen Release-Branches (`release/v0.2.1` und `release/v0.2.2` inkl. DACHSER-Redesign und offiziellem Vektorlogo) wurden per Fast-Forward in `main` gemerged; `main` ist der aktive Vercel Production Branch.
 3. **Passwort-Reset:** Im MVP setzt der Admin Start-Passwörter; ein Self-Service-Reset per E-Mail ist für Phase 2/3 vorgesehen.
 
 ---
