@@ -1,0 +1,133 @@
+# STATUS.md – Projektstatus & Roadmap
+
+> **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
+
+- **Projekt:** Urlaubsplanner (Team & RLP)
+- **Version:** `0.2.1`
+- **Letzte Aktualisierung:** 2026-12-27
+- **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
+
+---
+
+## Live-Deployment
+
+| Eigenschaft | Wert |
+| :--- | :--- |
+| Hoster | Vercel (`randanplan's projects`) |
+| Projektname | `urlaubsplanner` |
+| Projekt-ID | `prj_6kZW8hyarOzcsHmf4DxIS8uGPqpX` |
+| Deployment-ID | `dpl_5RXjCWkELR1otia2sY461atm4UwS` |
+| Datenbank | Neon Postgres (`urlaubsplanner-db`, Store `store_yOGxhuAJ9OuZxDQy`, Free Tier, `fra1`) |
+| Region | Frankfurt (`fra1`) |
+| Live-URL | https://urlaubsplanner-two.vercel.app |
+| Team-Alias | https://urlaubsplanner-randanplans-projects.vercel.app |
+| Health-Check | https://urlaubsplanner-two.vercel.app/api/health (`{"ok":true,"mode":"postgres","dbInitialized":true,"defaultState":"DE-RP"}`) |
+| SSO-Schutz | Deaktiviert (Zugriffsschutz über App-Login) |
+
+---
+
+## Architektur-Entscheidungen (ADR)
+
+| Nr. | Thema | Entscheidung | Begründung |
+| :--- | :--- | :--- | :--- |
+| ADR-01 | Frontend-Stack | Vite 6 + React 19 + TypeScript (`strict`) + Tailwind CSS v4 | Konsistent mit bestehenden Projekten (`mastnavi`, `frontend`), sehr schnelle Builds |
+| ADR-02 | API & Datenbank | Vercel Serverless Functions (`/api/*`) + Drizzle ORM + `@neondatabase/serverless` | Neon-Integration bereits im Vercel-Team vorhanden; minimaler Cold-Start |
+| ADR-03 | Auth-Modell | Eigenes Login mit `crypto.scrypt` + HMAC-signiertem `HttpOnly`-Cookie | Kein externer Auth-Provider nötig; Admin pflegt Mitarbeiter & Kontingente zentral |
+| ADR-04 | Rollenmodell | 2 Rollen: `admin` und `employee` | Schlanke 1-Klick-Freigabe ohne mehrstufige Genehmigungshierarchie |
+| ADR-05 | Feiertage | `shared/holidays.ts` mit `DE-RP` (11 Feiertage) als Standard | Reine, testbare TS-Logik ohne Node-/DOM-Abhängigkeiten; identisch in Client & API |
+| ADR-06 | Konfliktbehandlung | *Soft-Warnings* statt harter Sperre | Überschneidungen, Vertretungskonflikte & Mindestbesetzung werden klar gewarnt; Admin behält Entscheidungsgewalt |
+| ADR-07 | Demo-Modus | Automatischer Fallback bei fehlender `DATABASE_URL` | Sofort interaktiv auf Vercel testbar, bevor Neon-DB verknüpft wird |
+
+---
+
+## Phasen-Roadmap
+
+### Phase 1: MVP, Dokumentation & Vercel-Grundgerüst
+- [x] `README.md`, `STATUS.md` und `AGENTS.md` angelegt
+- [x] Projektkonfiguration (`package.json`, `tsconfig.*`, `vite.config.ts`, `vitest.config.ts`, `drizzle.config.ts`, `vercel.json`)
+- [x] Reine RLP-Feiertags-, Urlaubskonto- & Konflikt-Engine (`shared/types.ts`, `shared/holidays.ts`)
+- [x] Vitest-Unit-Test-Suite (`tests/holidays.test.ts` – 12/12 Tests bestanden)
+- [x] Drizzle-Schema (`api/_lib/schema.ts`) & 5 Vercel Serverless Endpoints (`api/*.ts`)
+- [x] Frontend-UI (Login, Dashboard/Urlaubskonto, Team-Kalender/Timeline, Antrag-Modal mit Live-Vorschau, Admin-Bereich)
+- [x] Qualitäts-Gates lokal bestanden (`typecheck`, `test`, `build`)
+- [x] Vercel-Projekt `urlaubsplanner` (`fra1`) erstellt, deployed & Health-Endpoint verifiziert
+
+### Phase 2: Produktive Neon-DB & Sicherheitshärtung
+- [x] Neon Postgres über Vercel-Marketplace mit `urlaubsplanner` verbunden (`DATABASE_URL`, `urlaubsplanner-db`, Free Tier, `fra1`)
+- [x] `JWT_SECRET` & `APP_DEFAULT_STATE=DE-RP` in Vercel Environment Variables gesetzt (Production, Preview & Development)
+- [x] Schema idempotent ausgerollt (`api/_lib/bootstrap.ts` synchron zu `api/_lib/schema.ts`)
+- [x] Automatischer Admin-Bootstrap (`admin@team-rlp.de`) inkl. Standard-Team & RLP-Einstellungen beim Erststart
+- [ ] Passwort-Änderung durch eingeloggte Mitarbeiter & Admin-Reset-Flow ergänzen
+- [x] Einfaches Audit-Log (`audit_logs`-Tabelle, `absences.history`, Vorher→Nachher-Diffs bei Kontingenten/Mitarbeitern/Einstellungen & komplette UI-Historie) umgesetzt
+- [ ] Rate-Limiting / Login-Lockout für `/api/auth` prüfen
+
+### Phase 3: Exporte & Benachrichtigungen
+- [ ] ICS-Kalenderabo (Outlook / Google / Apple Calendar) pro Team oder Mitarbeiter
+- [ ] CSV- / Excel-Export der Jahresübersicht für HR / Lohnbuchhaltung
+- [ ] E-Mail-Benachrichtigungen bei neuen Anträgen, Freigaben & Ablehnungen
+- [ ] Optional: Schulferien Rheinland-Pfalz als dezente Hintergrund-Markierung im Team-Kalender
+- [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – Doku in `main`, Version `v0.2.1` in `release/v0.2.1`)
+
+---
+
+## Bekannte Einschränkungen & Nächste Schritte
+
+1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login unter **Admin → Bearbeiten** mit einem eigenen Passwort versehen werden.
+2. **GitHub-Branch-Stand:** `main` enthält initial nur die drei Dokumentationsdateien (`README.md`, `STATUS.md`, `AGENTS.md`); der vollständige Code-Stand `v0.2.1` liegt auf dem Branch `release/v0.2.1` (bereit für Review/Merge nach `main`).
+3. **Passwort-Reset:** Im MVP setzt der Admin Start-Passwörter; ein Self-Service-Reset per E-Mail ist für Phase 2/3 vorgesehen.
+
+---
+
+## Changelog
+
+### `0.2.1` – 2026-12-27
+- **Bearbeiten bei der Genehmigung (Admin):** In **„Offene Freigaben“** (`DashboardView.tsx`) steht neben *Freigeben* und *Ablehnen* jetzt **`Bearbeiten`** bereit. Im Bearbeitungs-Modal kann der Admin Änderungen direkt per **`Speichern`** sichern oder per **`Speichern & freigeben`** in einem Schritt genehmigen (inkl. `Admin-Notiz`).
+- **Klickbare Einträge im Team-Kalender (`TeamCalendarView.tsx` + `AbsenceDetailModal.tsx`):** Klick auf einen Abwesenheitsbalken öffnet ein Detail- & Bearbeitungs-Modal (für Kollegen schreibgeschützt, für Admins jederzeit bearbeitbar, für Mitarbeiter bei eigenen ausstehenden/genehmigten Einträgen bearbeitbar).
+- **Genehmigungspflicht bei Mitarbeiter-Änderungen (`api/absences.ts`, `src/lib/apiClient.ts`):** Ändert ein Mitarbeiter einen eigenen (auch bereits genehmigten) Eintrag, setzt der Server den Status automatisch auf **`pending` (Ausstehend)** zurück (`decidedBy`/`decidedAt` geleert), sodass er wieder in den **„Offenen Freigaben“** mit **`Geändert`**-Badge erscheint.
+- **Historie & Diffs (`shared/types.ts`, `shared/history.ts`, `tests/history.test.ts`):** Neue Aktion `absence_updated` / Event `updated` sowie `diffAbsenceChanges` für lesbare Vorher→Nachher-Diffs (inkl. Status-Rücksetzung `Genehmigt → Ausstehend`). Vitest-Suite auf **18/18** Tests erweitert.
+
+### `0.2.0` – 2026-12-27
+- **Live-Datenbank aktiviert (Neon Postgres, Region `fra1`)**: Store `urlaubsplanner-db` (`store_yOGxhuAJ9OuZxDQy`, Free Tier `free_v3`) über Vercel Marketplace provisioniert und direkt mit dem Projekt verbunden (`DATABASE_URL`).
+- **Umgebungsvariablen gesetzt**: Zufälliges `JWT_SECRET` (`encrypted`) und `APP_DEFAULT_STATE=DE-RP` für `production`, `preview` und `development` angelegt.
+- **Idempotenter DB-Bootstrap (`api/_lib/bootstrap.ts`)**: Erstellt alle 5 Tabellen (`teams`, `employees`, `absences`, `audit_logs`, `team_settings`) synchron zu `api/_lib/schema.ts` beim ersten Zugriff, legt Standard-Team (`Team Rheinland-Pfalz`), RLP-Einstellungen (`DE-RP`), den initialen Admin-Account (`admin@team-rlp.de`) sowie einen System-Audit-Log-Eintrag an — ohne Demo-Abwesenheiten.
+- **Live-API-Fixes & Parity**:
+  - `teamId` in `toPublicEmployee` von `api/auth.ts` und `api/absences.ts` ergänzt.
+  - Team-spezifische Konfliktprüfung in `POST /api/absences` angeglichen.
+  - Demo-Team-Fallback in `api/teams.ts` im Postgres-Modus entfernt.
+  - `api/health.ts` führt den Bootstrap aus und liefert `dbInitialized: true` (HTTP `503` bei DB-Fehler).
+  - `LoginView.tsx` zeigt im Live-Betrieb das Status-Badge **„Live-Datenbank aktiv · Neon Postgres (fra1)“**.
+- **End-to-End verifiziert**: `https://urlaubsplanner-two.vercel.app` (`dpl_3BBf5qAdhsUEsvcVGDrw2E5QvuZx`) getestet — `/api/health`, Login-Cookie, `/api/teams`, `/api/employees`, `/api/absences` und `/api/settings` liefern HTTP `200` mit `"mode":"postgres"`.
+
+### `0.1.6` – 2026-12-27
+- **Dropdown für „Position“** im Mitarbeiter-Formular (`AdminView.tsx`): Auswahlmöglichkeiten **`Abteilungsleiter/in`**, **`Gruppenleiter/in`** und **`Mitarbeiter/in`** (bisherige abweichende Werte bleiben beim Bearbeiten als `(aktuell)` erhalten). Demo-Seed-Positionen in `api/_lib/seedData.ts` entsprechend vereinheitlicht.
+
+### `0.1.5` – 2026-12-27
+- **Dropdown unter „Organisations- / Anzeigename“** in `AdminView.tsx`: listet alle Teams zur Auswahl, bietet **`+ Weiteres Team erstellen…`** mit direktem Inline-Panel (Teamname, Beschreibung, Mindestbesetzung) sowie **`✎ Eigenen Namen eingeben…`** für einen abweichenden Organisationsnamen.
+
+### `0.1.4` – 2026-12-27
+- **Multi-Team-Verwaltung für Admins**: Neue Sektion **„Teams verwalten“** in `AdminView.tsx` zum Erstellen, Bearbeiten und Löschen von Teams (inkl. Name, Beschreibung, Team-Farbe, eigener Mindestbesetzung, Checkbox-Zuweisung bestehender Mitarbeiter und **`+ Mitarbeiter`**-Schnellaktion mit vorausgewähltem Team).
+- **Neuer Serverless-Endpoint `api/teams.ts`** (insgesamt **6** Routen unter `api/`), Drizzle-Tabelle `teams` + Spalte `employees.team_id`, Demo-Seed mit 2 Teams (`Team Rheinland-Pfalz`, `Betrieb & Service`) sowie automatische `localStorage`-Migration für bestehende Demo-Stände.
+- **Team-Integration überall**: Team-Filter & Team-Badges im Admin-Bereich, Team-Kalender (inkl. team-spezifischer Mindestbesetzungs-Zeile), Admin-Freigabe-Warteschlange, Antrag-Modal (team-bezogene Konfliktprüfung) und **`Teams`**-Kategorie in der kompletten Historie (`shared/history.ts`, `tests/history.test.ts` – 17/17 Tests grün).
+
+### `0.1.3` – 2026-12-27
+- **Komplette Historie von Anträgen & Änderungen** unter **„Meine Anträge & Abwesenheiten“** ergänzt (`shared/history.ts`, `tests/history.test.ts` – 4 neue Tests, gesamt 16/16 grün).
+- Tab **`Anträge`**: Filter nach Status, Jahr und (für Admin) `Nur meine | Alle (Team)`; jede Zeile ist per Klick aufklappbar und zeigt den vollständigen chronologischen Antrags-Verlauf.
+- Tab **`Komplette Historie`**: Chronologische Timeline aller Anträge, Freigaben, Ablehnungen, Stornierungen sowie Kontingent-, Mitarbeiter- und Einstellungsänderungen inkl. Kategorie-Filter, Scope-Toggle (Admin) und Freitextsuche.
+- Drizzle-Schema um `audit_logs` und `absences.history` erweitert; Demo- & API-Schreibpfade (`absences.ts`, `employees.ts`, `settings.ts`, `apiClient.ts`) protokollieren jede Änderung inklusive Vorher→Nachher-Diffs.
+
+### `0.1.2` – 2026-12-26
+- **Responsive Mitarbeiter-Spalte** im Team-Kalender auf schmalen Bildschirmen (`126 px` statt `228 px`, Avatar & Arbeitszeit-Unterzeile ab `sm`).
+- **Verschiebbare Mitarbeiterzeilen** pro Benutzer (`localStorage`-Schlüssel `urlaubsplanner_employee_order_v1_<userId>`): Drag & Drop auf Desktop sowie **`Reihenfolge`**-Modus mit `↑`/`↓`-Buttons und „Standard“-Reset für Mobilgeräte & Touchscreens.
+- **Klickbare Mitarbeiterinfos bei Überschneidungen** (`ConflictWarningsList.tsx`) in der Admin-Freigabe-Warteschlange und im Antrag-Modal: Chips für betroffene Kollegen/Vertretungen öffnen ein Detail-Modal mit Arbeitszeitmodell, Urlaubskonto, überschneidenden & weiteren Abwesenheiten sowie aufklappbaren Details zur Mindestbesetzung.
+
+### `0.1.1` – 2026-12-26
+- Team-Kalender um **Monats- & Jahresansicht** (`Monat | Jahr`) erweitert; Monatsköpfe in der Jahresansicht springen per Klick direkt in die jeweilige Monatsansicht.
+- **Transparente Mitarbeiter-Farbe** über die gesamte Kalenderzeile inkl. Akzentkante in der fixierten Namensspalte (`hexToRgba`).
+- **Zusammenhängende Abwesenheitsbalken** von Anfang bis Ende ohne weiße Zwischenräume, mit feinen vertikalen Tages-Trennlinien, damit einzelne Tage innerhalb des Zeitraums klar erkennbar bleiben (Feiertage/Wochenenden im Zeitraum abgedunkelt mit `F`/`·`).
+
+### `0.1.0` – 2026-12-26
+- `README.md`, `STATUS.md` und `AGENTS.md` auf Deutsch angelegt.
+- Vollständige RLP-Feiertags-, Teilzeit-, 0,5-Tage- und Konflikt-Engine (`shared/`) inkl. 12/12 bestandener Vitest-Tests.
+- Drizzle-Postgres-Schema (`api/_lib/schema.ts`), Auth-Helpers (`scrypt` + `HttpOnly`-HMAC-Cookie) und 5 Vercel Serverless Endpoints (`/api/*`).
+- Responsive React-19/Tailwind-v4-UI (Login, Dashboard/Urlaubskonto, 1-Klick-Freigabe, Team-Kalender, Antrag-Modal, Admin-Bereich) mit automatischem Demo-Modus.
+- Erfolgreich auf Vercel deployed: https://urlaubsplanner-two.vercel.app (`fra1`, `prj_6kZW8hyarOzcsHmf4DxIS8uGPqpX`).
