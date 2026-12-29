@@ -67,6 +67,9 @@ export default function App() {
     absenceId: string;
     startInEdit: boolean;
   } | null>(null);
+  const [mailStatus, setMailStatus] = useState<
+    { configured: boolean; provider: 'resend' | 'microsoft365' | 'smtp' | 'none'; testOverrideActive: boolean } | undefined
+  >(undefined);
   const [toast, setToast] = useState<string | null>(null);
 
   const showToast = useCallback((msg: string) => {
@@ -92,6 +95,7 @@ export default function App() {
         const health = await detectBackendHealth();
         if (!active) return;
         setMode(health.mode);
+        setMailStatus(health.mail);
         const user = await fetchSessionUser(health.mode);
         if (!active) return;
         setCurrentUser(user);
@@ -563,6 +567,7 @@ export default function App() {
           {activeTab === 'admin' && currentUser.role === 'admin' && (
             <AdminView
               mode={mode}
+              mailStatus={mailStatus}
               teams={teams}
               employees={employees}
               absences={absences}

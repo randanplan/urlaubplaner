@@ -1,6 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { ensureDatabaseInitialized } from './_lib/bootstrap.js';
 import { isDatabaseConfigured } from './_lib/db.js';
+import { getMailProviderStatus } from './_lib/mailer.js';
 import type { FederalState } from '../shared/types.js';
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -9,11 +10,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   const defaultState = (process.env.APP_DEFAULT_STATE || 'DE-RP') as FederalState;
+  const mail = getMailProviderStatus();
   if (!isDatabaseConfigured()) {
     return res.status(200).json({
       ok: true,
       mode: 'demo',
       defaultState,
+      mail,
       timestamp: new Date().toISOString(),
     });
   }
@@ -25,6 +28,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       mode: 'postgres',
       dbInitialized: true,
       defaultState,
+      mail,
       timestamp: new Date().toISOString(),
     });
   } catch (err) {
@@ -35,6 +39,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       dbInitialized: false,
       error: 'Datenbankverbindung fehlgeschlagen.',
       defaultState,
+      mail,
       timestamp: new Date().toISOString(),
     });
   }

@@ -3,7 +3,7 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.4.0`
+- **Version:** `0.4.1`
 - **Letzte Aktualisierung:** 2026-12-29
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
@@ -65,7 +65,7 @@
 ### Phase 3: Exporte & Benachrichtigungen
 - [x] ICS-Kalenderabo (Outlook / Google / Apple Calendar) pro Team oder Mitarbeiter (`api/calendar.ts`, `shared/ics.ts`, `CalendarExportModal.tsx`)
 - [x] CSV- / Excel-Export der Jahresübersicht & Einzelbuchungen für HR / Lohnbuchhaltung (`shared/csvExport.ts`, UTF-8 BOM + `;` + Formelschutz)
-- [ ] E-Mail-Benachrichtigungen bei neuen Anträgen, Freigaben & Ablehnungen (erfordert Mail-Provider wie Resend/SMTP)
+- [x] E-Mail-Benachrichtigungen bei neuen Anträgen, Änderungen, Freigaben & Ablehnungen (`api/_lib/mailer.ts`, `shared/mailTemplates.ts` – Resend als vorübergehender Standard + Microsoft 365 Graph API & SMTP vorbereitet)
 - [x] Optional: Schulferien Rheinland-Pfalz (2025–2028) als dezente Hintergrund-Markierung im Team-Kalender (`shared/schoolHolidays.ts`)
 - [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – `release/v0.2.1` & `release/v0.2.2` in `main` gemerged, `main` ist aktiver Vercel Production Branch)
 
@@ -75,11 +75,21 @@
 
 1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login über **Passwort ändern** (Sidebar) mit einem eigenen Passwort versehen werden.
 2. **GitHub-Branch-Stand:** Alle bisherigen Release-Branches wurden in `main` gemerged und aufgeräumt; `main` ist der einzige aktive Branch und der Vercel Production Branch.
-3. **E-Mail-Benachrichtigungen (letzter offener Punkt aus Phase 3):** Für automatische Mails bei Anträgen/Freigaben wird ein Mail-Provider (z. B. Resend API-Key oder SMTP-Zugangsdaten in Vercel Environment Variables) benötigt.
+3. **E-Mail-Versand aktivieren:** Sobald in Vercel `RESEND_API_KEY` (vorübergehend) oder die Microsoft-365-Variablen (`M365_*` für Graph API bzw. `SMTP_*` für `smtp.office365.com`) gesetzt werden, startet der automatische Mail-Versand ohne weiteren Code-Umbau.
 
 ---
 
 ## Changelog
+
+### `0.4.1` – 2026-12-29 (Phase 3 abgeschlossen: E-Mail-Benachrichtigungen)
+- **Multi-Provider-Mailer (`api/_lib/mailer.ts`):**
+  - Unterstützt **Resend** (`RESEND_API_KEY`, optional `MAIL_TEST_OVERRIDE_TO` für Testmodus mit `onboarding@resend.dev`) als sofort nutzbare Übergangslösung sowie nahtloses Umschalten auf ein **Microsoft 365 Firmenpostfach** über **Microsoft Graph API** (`M365_TENANT_ID`, `M365_CLIENT_ID`, `M365_CLIENT_SECRET`, `M365_SENDER_EMAIL`) oder **Office-365-SMTP** (`SMTP_HOST=smtp.office365.com`, `nodemailer`, STARTTLS) per `MAIL_PROVIDER`.
+  - Fehlerresistent (`try/catch` + Timeout): Ein nicht konfigurierter oder ausgefallener Mailserver blockiert niemals Anträge oder Freigaben.
+- **DACHSER-Mail-Templates & Trigger (`shared/mailTemplates.ts`, `api/absences.ts`):**
+  - HTML- und Klartext-Vorlagen im DACHSER-Design (`#003B7A` / `#FBBA00`, HTML-escaped) für **neue Anträge** (an Admins, inkl. Konflikthinweisen), **geänderte Mitarbeiter-Anträge** (erneute Freigabe) sowie **Freigaben & Ablehnungen** (an den Mitarbeiter, inkl. Admin-Notiz).
+- **Status-Anzeige & Dokumentation (`api/health.ts`, `src/components/AdminView.tsx`, `.env.example`):**
+  - `/api/health` liefert `mail: { configured, provider, testOverrideActive }` ohne Secrets; neue Status-Karte **„E-Mail-Benachrichtigungen“** im Admin-Bereich.
+- **Tests & Qualitätssicherung:** Neue Testsuite `tests/mailTemplates.test.ts` (+4 Tests → **35/35 Vitest-Tests** bestanden), `npm run typecheck` und `npm run build` ohne Fehler.
 
 ### `0.4.0` – 2026-12-29 (Phase 3 gestartet: ICS-Abo, Excel-Export & RLP-Schulferien)
 - **ICS-Kalenderabo für Outlook, Google & Apple Calendar (`api/calendar.ts`, `shared/ics.ts`, `api/_lib/auth.ts`, `src/components/CalendarExportModal.tsx`):**

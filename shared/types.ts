@@ -172,6 +172,11 @@ export interface ApiHealthResponse {
   mode: 'postgres' | 'demo';
   dbInitialized?: boolean;
   defaultState: FederalState;
+  mail?: {
+    configured: boolean;
+    provider: 'resend' | 'microsoft365' | 'smtp' | 'none';
+    testOverrideActive: boolean;
+  };
   timestamp: string;
 }
 

@@ -4,6 +4,11 @@ import { asc, desc, eq } from 'drizzle-orm';
 import { calculateAbsenceDays, evaluateConflicts } from '../shared/holidays.js';
 import { diffAbsenceChanges } from '../shared/history.js';
 import {
+  buildDecisionEmployeeEmail,
+  buildNewRequestAdminEmail,
+  buildUpdatedRequestAdminEmail,
+} from '../shared/mailTemplates.js';
+import {
   ABSENCE_TYPE_META,
   type Absence,
   type AbsenceHistoryEvent,
@@ -17,8 +22,18 @@ import {
 import { getSessionUser, parseJsonBody } from './_lib/auth.js';
 import { ensureDatabaseInitialized } from './_lib/bootstrap.js';
 import { getDb, isDatabaseConfigured } from './_lib/db.js';
+import { getPublicAppUrl, sendNotificationEmail } from './_lib/mailer.js';
 import { absences, auditLogs, employees, teamSettings, teams } from './_lib/schema.js';
 import { DEMO_ABSENCES, DEMO_AUDIT_LOGS, DEMO_SETTINGS } from './_lib/seedData.js';
+
+function getAdminEmails(allEmployees: Employee[], teamId?: string): string[] {
+  const activeAdmins = allEmployees.filter((e) => e.isActive && e.role === 'admin' && e.email);
+  if (teamId) {
+    const teamAdmins = activeAdmins.filter((e) => e.teamId === teamId);
+    if (teamAdmins.length > 0) return teamAdmins.map((e) => e.email);
+  }
+  return activeAdmins.map((e) => e.email);
+}
 
 const VALID_TYPES: AbsenceType[] = ['vacation', 'sick', 'special', 'flextime', 'remote'];
 
@@ -305,6 +320,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
+      if (initialStatus === 'pending') {
+        const adminEmails = getAdminEmails(publicEmployees, targetEmployee.teamId);
+        if (adminEmails.length > 0) {
+          const mail = buildNewRequestAdminEmail({
+            employeeName: targetEmployee.name,
+            teamName: targetTeam?.name,
+            type,
+            startDate,
+            endDate,
+            isHalfDay,
+            deductedDays: calculation.deductedVacationDays,
+            substituteName: substituteEmp?.name ?? null,
+            note: trimmedNote,
+            warnings: conflicts.warnings,
+            appUrl: getPublicAppUrl(),
+          });
+          await sendNotificationEmail({ to: adminEmails, ...mail });
+        }
+      }
+
       return res.status(201).json({
         absence: toAbsence(created),
         warnings: conflicts.warnings,
@@ -575,6 +610,37 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
         }
 
+        if (!isAdmin && hasFieldChanges && targetEmp) {
+          const adminEmails = getAdminEmails(publicEmployees, targetEmp.teamId);
+          if (adminEmails.length > 0) {
+            const mail = buildUpdatedRequestAdminEmail({
+              employeeName: targetEmp.name,
+              teamName: targetTeam?.name,
+              type: nextType,
+              startDate: nextStartDate,
+              endDate: nextEndDate,
+              isHalfDay: nextIsHalfDay,
+              changes: diffs,
+              appUrl: getPublicAppUrl(),
+            });
+            await sendNotificationEmail({ to: adminEmails, ...mail });
+          }
+        } else if (shouldApproveNow && targetEmp?.email) {
+          const mail = buildDecisionEmployeeEmail({
+            employeeName: targetEmp.name,
+            decision: 'approved',
+            decidedByName: session.name,
+            type: nextType,
+            startDate: nextStartDate,
+            endDate: nextEndDate,
+            isHalfDay: nextIsHalfDay,
+            deductedDays: calculation.deductedVacationDays,
+            adminNote: nextAdminNote,
+            appUrl: getPublicAppUrl(),
+          });
+          await sendNotificationEmail({ to: targetEmp.email, ...mail });
+        }
+
         return res.status(200).json({
           absence: toAbsence(updated),
           warnings: conflicts.warnings,
@@ -678,6 +744,22 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         ],
         note: nextAdminNote,
       });
+
+      if (targetEmp?.email) {
+        const mail = buildDecisionEmployeeEmail({
+          employeeName: targetEmp.name,
+          decision: nextStatus,
+          decidedByName: session.name,
+          type: existing.type,
+          startDate: existing.startDate,
+          endDate: existing.endDate,
+          isHalfDay: existing.isHalfDay,
+          deductedDays: existing.deductedDays,
+          adminNote: nextAdminNote,
+          appUrl: getPublicAppUrl(),
+        });
+        await sendNotificationEmail({ to: targetEmp.email, ...mail });
+      }
 
       return res.status(200).json({ absence: toAbsence(updated) });
     }

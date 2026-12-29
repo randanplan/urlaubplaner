@@ -5,6 +5,7 @@ import {
   FileSpreadsheet,
   KeyRound,
   Layers,
+  Mail,
   Pencil,
   Plus,
   RefreshCw,
@@ -26,6 +27,7 @@ import { calculateVacationBalance } from '../../shared/holidays';
 import {
   FEDERAL_STATES,
   type Absence,
+  type ApiHealthResponse,
   type Employee,
   type FederalState,
   type IsoWeekday,
@@ -44,6 +46,7 @@ import {
 
 interface AdminViewProps {
   mode: AppMode;
+  mailStatus?: ApiHealthResponse['mail'];
   teams: Team[];
   employees: Employee[];
   absences: Absence[];
@@ -78,6 +81,7 @@ const EMPTY_TEAM_FORM: UpsertTeamInput = {
 
 export function AdminView({
   mode,
+  mailStatus,
   teams,
   employees,
   absences,
@@ -1192,6 +1196,74 @@ export function AdminView({
             {savingSettings ? 'Speichere…' : 'Einstellungen speichern'}
           </button>
         </form>
+      </section>
+
+      {/* Email Notification Status (Resend & Microsoft 365 ready) */}
+      <section className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div className="flex items-center gap-2">
+            <Mail className="w-4 h-4 text-[#004B9B]" />
+            <h3 className="font-semibold text-slate-900">E-Mail-Benachrichtigungen</h3>
+          </div>
+          {mailStatus?.configured ? (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              Aktiv ·{' '}
+              {mailStatus.provider === 'microsoft365'
+                ? 'Microsoft 365 (Graph API)'
+                : mailStatus.provider === 'smtp'
+                  ? 'Microsoft 365 / SMTP'
+                  : 'Resend'}
+              {mailStatus.testOverrideActive ? ' (Test-Umleitung aktiv)' : ''}
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+              Bereit · Noch kein Mail-Key hinterlegt
+            </span>
+          )}
+        </div>
+
+        <p className="text-xs text-slate-600 leading-relaxed">
+          Automatischer Versand bei <strong>neuen Anträgen</strong> (an Admins),{' '}
+          <strong>geänderten Anträgen</strong> (erneute Freigabe) sowie{' '}
+          <strong>Freigaben &amp; Ablehnungen</strong> (an den Mitarbeiter).
+        </p>
+
+        <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div className="rounded-xl bg-[#F4F6F9] border border-[#DDE3EC] p-3">
+            <div className="font-semibold text-[#003B7A] mb-1">
+              Variante 1 (vorübergehend): Resend
+            </div>
+            <p className="text-slate-600">
+              In Vercel unter <em>Settings → Environment Variables</em>{' '}
+              <code className="bg-white px-1 py-0.5 rounded border border-slate-200">
+                RESEND_API_KEY
+              </code>{' '}
+              (und optional{' '}
+              <code className="bg-white px-1 py-0.5 rounded border border-slate-200">
+                MAIL_TEST_OVERRIDE_TO
+              </code>
+              ) eintragen.
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#F4F6F9] border border-[#DDE3EC] p-3">
+            <div className="font-semibold text-[#003B7A] mb-1">
+              Variante 2 (Ziel): Microsoft 365 Firmenpostfach
+            </div>
+            <p className="text-slate-600">
+              Ohne Code-Änderung umschaltbar via{' '}
+              <code className="bg-white px-1 py-0.5 rounded border border-slate-200">
+                M365_TENANT_ID
+              </code>{' '}
+              / <code className="bg-white px-1 py-0.5 rounded border border-slate-200">M365_CLIENT_*</code>{' '}
+              (Graph API) oder{' '}
+              <code className="bg-white px-1 py-0.5 rounded border border-slate-200">
+                SMTP_HOST=smtp.office365.com
+              </code>
+              .
+            </p>
+          </div>
+        </div>
       </section>
 
       {/* Admin Password Reset Modal */}
