@@ -3,7 +3,7 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.3.0`
+- **Version:** `0.4.0`
 - **Letzte Aktualisierung:** 2026-12-29
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
@@ -63,10 +63,10 @@
 - [x] Rate-Limiting / Login-Lockout für `/api/auth` umgesetzt (`auth_rate_limits` in Neon Postgres, HTTP `429` + `Retry-After`)
 
 ### Phase 3: Exporte & Benachrichtigungen
-- [ ] ICS-Kalenderabo (Outlook / Google / Apple Calendar) pro Team oder Mitarbeiter
-- [ ] CSV- / Excel-Export der Jahresübersicht für HR / Lohnbuchhaltung
-- [ ] E-Mail-Benachrichtigungen bei neuen Anträgen, Freigaben & Ablehnungen
-- [ ] Optional: Schulferien Rheinland-Pfalz als dezente Hintergrund-Markierung im Team-Kalender
+- [x] ICS-Kalenderabo (Outlook / Google / Apple Calendar) pro Team oder Mitarbeiter (`api/calendar.ts`, `shared/ics.ts`, `CalendarExportModal.tsx`)
+- [x] CSV- / Excel-Export der Jahresübersicht & Einzelbuchungen für HR / Lohnbuchhaltung (`shared/csvExport.ts`, UTF-8 BOM + `;` + Formelschutz)
+- [ ] E-Mail-Benachrichtigungen bei neuen Anträgen, Freigaben & Ablehnungen (erfordert Mail-Provider wie Resend/SMTP)
+- [x] Optional: Schulferien Rheinland-Pfalz (2025–2028) als dezente Hintergrund-Markierung im Team-Kalender (`shared/schoolHolidays.ts`)
 - [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – `release/v0.2.1` & `release/v0.2.2` in `main` gemerged, `main` ist aktiver Vercel Production Branch)
 
 ---
@@ -75,11 +75,23 @@
 
 1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login über **Passwort ändern** (Sidebar) mit einem eigenen Passwort versehen werden.
 2. **GitHub-Branch-Stand:** Alle bisherigen Release-Branches wurden in `main` gemerged und aufgeräumt; `main` ist der einzige aktive Branch und der Vercel Production Branch.
-3. **Passwort-Reset per E-Mail:** Eingeloggte Mitarbeiter können ihr Passwort jetzt selbst ändern und Admins können jederzeit Einmal-Passwörter vergeben (inkl. Aufhebung von Login-Sperren); ein automatischer E-Mail-Reset-Link folgt optional mit Phase 3 (E-Mail-Benachrichtigungen).
+3. **E-Mail-Benachrichtigungen (letzter offener Punkt aus Phase 3):** Für automatische Mails bei Anträgen/Freigaben wird ein Mail-Provider (z. B. Resend API-Key oder SMTP-Zugangsdaten in Vercel Environment Variables) benötigt.
 
 ---
 
 ## Changelog
+
+### `0.4.0` – 2026-12-29 (Phase 3 gestartet: ICS-Abo, Excel-Export & RLP-Schulferien)
+- **ICS-Kalenderabo für Outlook, Google & Apple Calendar (`api/calendar.ts`, `shared/ics.ts`, `api/_lib/auth.ts`, `src/components/CalendarExportModal.tsx`):**
+  - Neuer Serverless-Endpoint `/api/calendar` (`POST` erzeugt HMAC-signierte Abo-Links für *Alle Teams*, *Einzelnes Team* oder *Eigene Abwesenheiten*; `GET` liefert RFC-5545-konformes `text/calendar` inkl. `X-MICROSOFT-CDO-BUSYSTATUS:OOF`, `TRANSP:OPAQUE/TRANSPARENT` und `webcal://`-Direktlink).
+  - Direkter `.ics`-Download funktioniert im Live- und Demo-Modus.
+- **Excel- / CSV-Export für HR & Lohnbuchhaltung (`shared/csvExport.ts`, `CalendarExportModal.tsx`, `AdminView.tsx`):**
+  - Zwei Exporte: **Jahresübersicht (Kontingente, genommen, beantragt, verbleibend, Krank-/Sonder-/Gleitzeit-/Homeoffice-Tage)** sowie **Abwesenheitsliste (Einzelbuchungen)**.
+  - UTF-8 BOM + Semikolon-Trennzeichen + deutsches Zahlen-/Datumsformat für sofortiges Öffnen in Microsoft Excel sowie Schutz gegen CSV-Formel-Injektion (`=`, `+`, `-`, `@`).
+  - 1-Klick-Button **`Excel-Export <Jahr>`** direkt in der Mitarbeiter-Übersicht im Admin-Bereich.
+- **Schulferien Rheinland-Pfalz im Team-Kalender (`shared/schoolHolidays.ts`, `TeamCalendarView.tsx`):**
+  - Offizielle RLP-Schulferien (`2025–2028`), per **`Schulferien`**-Button in der Kalender-Toolbar ein-/ausblendbar (bei `DE-RP` standardmäßig aktiv) mit dezenter `#FBBA00`-Markierung, Tooltip und Legende.
+- **Tests & Qualitätssicherung:** Neue Testsuite `tests/phase3.test.ts` (+7 Tests → **31/31 Vitest-Tests** bestanden), `npm run typecheck` und `npm run build` ohne Fehler.
 
 ### `0.3.0` – 2026-12-29 (Phase 2 abgeschlossen)
 - **Self-Service-Passwortwechsel (`api/auth.ts`, `src/components/PasswordModal.tsx`, `src/App.tsx`):**

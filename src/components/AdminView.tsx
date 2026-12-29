@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   Check,
   Copy,
+  FileSpreadsheet,
   KeyRound,
   Layers,
   Pencil,
@@ -20,6 +21,7 @@ import {
   generateTemporaryPassword,
   validateNewPassword,
 } from '../../shared/authPolicy';
+import { buildAnnualSummaryCsv } from '../../shared/csvExport';
 import { calculateVacationBalance } from '../../shared/holidays';
 import {
   FEDERAL_STATES,
@@ -641,6 +643,39 @@ export function AdminView({
                 </option>
               ))}
             </select>
+
+            <button
+              type="button"
+              onClick={() => {
+                const csv = buildAnnualSummaryCsv(
+                  filteredEmployees,
+                  absences,
+                  teams,
+                  currentYear,
+                  settings,
+                );
+                const teamSuffix =
+                  teamFilterId === 'all'
+                    ? 'alle-teams'
+                    : (teamMap.get(teamFilterId)?.name ?? 'team')
+                        .toLowerCase()
+                        .replace(/[^a-z0-9]+/g, '-');
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `urlaubsplanner-jahresuebersicht-${currentYear}-${teamSuffix}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+              }}
+              title="Jahresübersicht für HR / Lohnbuchhaltung als Excel-CSV herunterladen"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDE3EC] bg-white text-[#003B7A] text-xs font-semibold hover:bg-[#EEF4FB] cursor-pointer"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-[#004B9B]" />
+              Excel-Export {currentYear}
+            </button>
 
             {mode === 'demo' && (
               <button

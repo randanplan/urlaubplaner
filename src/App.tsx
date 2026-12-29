@@ -549,6 +549,7 @@ export default function App() {
 
           {activeTab === 'calendar' && (
             <TeamCalendarView
+              mode={mode}
               currentUserId={currentUser.id}
               teams={teams}
               employees={employees}

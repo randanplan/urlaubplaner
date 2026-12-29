@@ -304,6 +304,33 @@ export async function adminResetPassword(
   return res.employee;
 }
 
+export interface CalendarSubscriptionResult {
+  feedUrl: string;
+  webcalUrl: string;
+  scope: 'all' | 'team' | 'employee';
+  targetId: string;
+}
+
+export async function requestCalendarSubscription(
+  mode: AppMode,
+  options: {
+    scope: 'all' | 'team' | 'employee';
+    teamId?: string;
+    employeeId?: string;
+    includePending?: boolean;
+  },
+): Promise<CalendarSubscriptionResult> {
+  if (mode === 'demo') {
+    throw new Error(
+      'Kalender-Abo-Links sind im Live-Betrieb verfügbar. Im Demo-Modus kannst du die .ics-Datei direkt herunterladen.',
+    );
+  }
+  return fetchJson<CalendarSubscriptionResult>('/api/calendar', {
+    method: 'POST',
+    body: JSON.stringify(options),
+  });
+}
+
 export async function loadAppData(mode: AppMode): Promise<{
   teams: Team[];
   employees: Employee[];

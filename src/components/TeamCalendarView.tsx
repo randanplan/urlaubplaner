@@ -2,16 +2,19 @@ import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpDown,
+  CalendarPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
   Filter,
+  GraduationCap,
   GripVertical,
   Plus,
   RotateCcw,
 } from 'lucide-react';
 import { getGermanHolidays, getIsoWeekday } from '../../shared/holidays';
+import { getSchoolHolidayMap } from '../../shared/schoolHolidays';
 import {
   ABSENCE_TYPE_META,
   type Absence,
@@ -20,6 +23,7 @@ import {
   type Team,
   type TeamSettings,
 } from '../../shared/types';
+import type { AppMode } from '../lib/apiClient';
 import {
   ABSENCE_BADGE_STYLES,
   MONTH_NAMES_DE,
@@ -34,8 +38,10 @@ import {
   getStateName,
   hexToRgba,
 } from '../lib/format';
+import { CalendarExportModal } from './CalendarExportModal';
 
 interface TeamCalendarViewProps {
+  mode: AppMode;
   currentUserId: string;
   teams: Team[];
   employees: Employee[];
@@ -80,6 +86,7 @@ function saveEmployeeOrder(userId: string, order: string[]): void {
 }
 
 export function TeamCalendarView({
+  mode,
   currentUserId,
   teams,
   employees,
@@ -93,6 +100,18 @@ export function TeamCalendarView({
   const [year, setYear] = useState(now.getUTCFullYear());
   const [monthIndex, setMonthIndex] = useState(now.getUTCMonth());
   const [teamFilter, setTeamFilter] = useState<string>('all');
+  const [showSchoolHolidays, setShowSchoolHolidays] = useState<boolean>(
+    settings.defaultState === 'DE-RP',
+  );
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  const schoolHolidayMap = useMemo(
+    () =>
+      showSchoolHolidays
+        ? getSchoolHolidayMap(year, settings.defaultState)
+        : new Map<string, string>(),
+    [showSchoolHolidays, year, settings.defaultState],
+  );
   const [typeFilter, setTypeFilter] = useState<AbsenceType | 'all'>('all');
   const [showPending, setShowPending] = useState(true);
   const [customOrder, setCustomOrder] = useState<string[]>(() => loadEmployeeOrder(currentUserId));
@@ -397,6 +416,22 @@ export function TeamCalendarView({
             Ausstehende anzeigen
           </label>
 
+          {settings.defaultState === 'DE-RP' && (
+            <button
+              type="button"
+              onClick={() => setShowSchoolHolidays((v) => !v)}
+              title="Schulferien Rheinland-Pfalz im Kalender ein-/ausblenden"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer ${
+                showSchoolHolidays
+                  ? 'bg-[#FFFBEB] text-[#7A5400] border-[#FBBA00]'
+                  : 'bg-white text-slate-600 border-[#DDE3EC] hover:bg-slate-50'
+              }`}
+            >
+              <GraduationCap className="w-3.5 h-3.5" />
+              Schulferien
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setReorderMode((v) => !v)}
@@ -421,6 +456,16 @@ export function TeamCalendarView({
               Standard
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setExportModalOpen(true)}
+            title="Outlook/Google Kalender-Abo (.ics) oder Excel-Export (.csv)"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDE3EC] bg-white text-[#003B7A] text-xs font-semibold hover:bg-[#EEF4FB] transition cursor-pointer"
+          >
+            <CalendarPlus className="w-3.5 h-3.5 text-[#004B9B]" />
+            Abo &amp; Export
+          </button>
 
           <button
             type="button"
@@ -494,6 +539,7 @@ export function TeamCalendarView({
                   const isoDow = getIsoWeekday(date);
                   const isWeekend = isoDow >= 6;
                   const holidayName = holidayMap.get(date);
+                  const schoolHolidayName = schoolHolidayMap.get(date);
                   const isToday = date === todayIso;
                   const isMonthEnd = monthEndSet.has(date);
                   const mmdd = date.slice(5);
@@ -501,20 +547,26 @@ export function TeamCalendarView({
                     (mmdd === '12-24' && settings.halfDayChristmasEve) ||
                     (mmdd === '12-31' && settings.halfDayNewYearsEve);
 
+                  const baseTitle = holidayName
+                    ? `Feiertag (${settings.defaultState}): ${holidayName} (${formatDateDe(date)})`
+                    : isEve
+                      ? `${mmdd === '12-24' ? 'Heiligabend' : 'Silvester'} (½ Tag · ${formatDateDe(date)})`
+                      : formatDateDe(date);
+
                   return (
                     <th
                       key={date}
                       title={
-                        holidayName
-                          ? `Feiertag (${settings.defaultState}): ${holidayName} (${formatDateDe(date)})`
-                          : isEve
-                            ? `${mmdd === '12-24' ? 'Heiligabend' : 'Silvester'} (½ Tag · ${formatDateDe(date)})`
-                            : formatDateDe(date)
+                        schoolHolidayName
+                          ? `${baseTitle} · Schulferien (RLP): ${schoolHolidayName}`
+                          : baseTitle
                       }
                       className={`text-center select-none ${
                         isYearView ? 'px-0 py-1 min-w-[22px]' : 'px-0.5 py-1 sm:p-1 min-w-[28px] sm:min-w-[36px]'
                       } ${
                         isMonthEnd ? 'border-r-2 border-slate-300' : 'border-r border-slate-200/70'
+                      } ${
+                        schoolHolidayName ? 'border-t-2 border-t-[#FBBA00]' : ''
                       } ${
                         holidayName
                           ? 'bg-violet-100/80 text-violet-900'
@@ -522,7 +574,9 @@ export function TeamCalendarView({
                             ? 'bg-slate-100 text-slate-400'
                             : isToday
                               ? 'bg-[#EEF4FB] text-[#003B7A]'
-                              : 'text-slate-600'
+                              : schoolHolidayName
+                                ? 'bg-[#FFFBEB] text-[#7A5400]'
+                                : 'text-slate-600'
                       }`}
                     >
                       <div
@@ -891,12 +945,32 @@ export function TeamCalendarView({
             <span className="w-2.5 h-2.5 rounded-sm bg-violet-200 inline-block" />
             Feiertag ({getStateName(settings.defaultState)})
           </span>
+          {settings.defaultState === 'DE-RP' && showSchoolHolidays && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-[#FFFBEB] border-t-2 border-[#FBBA00] border border-amber-200 inline-block" />
+              Schulferien (RLP)
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5 text-amber-800">
             <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
             Unter Mindestbesetzung
           </span>
         </div>
       </div>
+
+      {exportModalOpen && (
+        <CalendarExportModal
+          mode={mode}
+          currentUserId={currentUserId}
+          teams={teams}
+          employees={employees}
+          absences={absences}
+          settings={settings}
+          initialYear={year}
+          initialTeamId={teamFilter}
+          onClose={() => setExportModalOpen(false)}
+        />
+      )}
     </div>
   );
 }
