@@ -1,10 +1,12 @@
 import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { asc, eq } from 'drizzle-orm';
+import { validateNewPassword } from '../shared/authPolicy.js';
 import { diffEmployeeChanges } from '../shared/history.js';
 import { getSessionUser, hashPassword, parseJsonBody } from './_lib/auth.js';
 import { ensureDatabaseInitialized } from './_lib/bootstrap.js';
 import { getDb, isDatabaseConfigured } from './_lib/db.js';
+import { clearEmailLoginLockout } from './_lib/rateLimit.js';
 import { auditLogs, employees, teams } from './_lib/schema.js';
 import { DEMO_EMPLOYEES } from './_lib/seedData.js';
 import type { Employee, IsoWeekday, Role } from '../shared/types.js';
@@ -23,6 +25,7 @@ function toPublicEmployee(row: typeof employees.$inferSelect): Employee {
     workingDays: row.workingDays,
     color: row.color,
     isActive: row.isActive,
+    mustChangePassword: row.mustChangePassword,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -137,10 +140,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     if (req.method === 'PATCH') {
       const body = parseJsonBody<{
+        action?: string;
         id?: string;
         name?: string;
         email?: string;
         password?: string;
+        requireChange?: boolean;
         role?: Role;
         teamId?: string;
         department?: string;
@@ -166,6 +171,50 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(404).json({ error: 'Mitarbeiter nicht gefunden.' });
       }
 
+      if (body.action === 'reset_password') {
+        const newPassword = body.password ?? '';
+        const validation = validateNewPassword(newPassword);
+        if (!validation.valid) {
+          return res.status(400).json({ error: validation.error });
+        }
+
+        const requireChange =
+          body.id === session.sub ? false : body.requireChange !== false;
+
+        const [updated] = await db
+          .update(employees)
+          .set({
+            passwordHash: hashPassword(newPassword),
+            mustChangePassword: requireChange,
+          })
+          .where(eq(employees.id, body.id))
+          .returning();
+
+        await clearEmailLoginLockout(beforeRow.email);
+
+        const afterPub = toPublicEmployee(updated);
+        await db.insert(auditLogs).values({
+          id: `log-${crypto.randomUUID()}`,
+          category: 'employee',
+          action: 'employee_updated',
+          timestamp: new Date(),
+          actorId: session.sub,
+          actorName: session.name,
+          targetEmployeeId: afterPub.id,
+          targetEmployeeName: afterPub.name,
+          absenceId: null,
+          summary: `Passwort durch Admin zurückgesetzt: ${afterPub.name}`,
+          details: [
+            'Passwort durch Administrator neu gesetzt',
+            ...(requireChange ? ['Passwortwechsel beim nächsten Login angefordert'] : []),
+            'Eventuelle Login-Sperre zurückgesetzt',
+          ],
+          note: null,
+        });
+
+        return res.status(200).json({ employee: afterPub });
+      }
+
       const updateValues: Partial<typeof employees.$inferInsert> = {};
       if (body.name !== undefined) updateValues.name = body.name.trim();
       if (body.email !== undefined) updateValues.email = body.email.trim().toLowerCase();
@@ -183,6 +232,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const passwordChanged = Boolean(body.password && body.password.length >= 6);
       if (passwordChanged && body.password) {
         updateValues.passwordHash = hashPassword(body.password);
+        if (body.id === session.sub) {
+          updateValues.mustChangePassword = false;
+        }
       }
 
       const [updated] = await db
@@ -190,6 +242,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .set(updateValues)
         .where(eq(employees.id, body.id))
         .returning();
+
+      if (passwordChanged) {
+        await clearEmailLoginLockout(updated.email);
+      }
 
       const teamRows = await db.select().from(teams);
       const teamNameMap = new Map(teamRows.map((t) => [t.id, t.name]));

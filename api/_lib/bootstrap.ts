@@ -35,8 +35,14 @@ async function runBootstrap(): Promise<void> {
       working_days jsonb NOT NULL DEFAULT '[1,2,3,4,5]'::jsonb,
       color text NOT NULL DEFAULT '#2563eb',
       is_active boolean NOT NULL DEFAULT true,
+      must_change_password boolean NOT NULL DEFAULT false,
       created_at timestamp with time zone NOT NULL DEFAULT now()
     )
+  `;
+
+  await sql`
+    ALTER TABLE employees
+    ADD COLUMN IF NOT EXISTS must_change_password boolean NOT NULL DEFAULT false
   `;
 
   await sql`
@@ -84,6 +90,16 @@ async function runBootstrap(): Promise<void> {
       min_present_employees integer NOT NULL DEFAULT 3,
       half_day_christmas_eve boolean NOT NULL DEFAULT true,
       half_day_new_years_eve boolean NOT NULL DEFAULT true,
+      updated_at timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS auth_rate_limits (
+      key text PRIMARY KEY NOT NULL,
+      attempts integer NOT NULL DEFAULT 0,
+      first_attempt_at timestamp with time zone NOT NULL DEFAULT now(),
+      locked_until timestamp with time zone,
       updated_at timestamp with time zone NOT NULL DEFAULT now()
     )
   `;

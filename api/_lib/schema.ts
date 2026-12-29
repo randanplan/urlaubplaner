@@ -41,6 +41,7 @@ export const employees = pgTable('employees', {
   workingDays: jsonb('working_days').$type<IsoWeekday[]>().notNull().default([1, 2, 3, 4, 5]),
   color: text('color').notNull().default('#2563eb'),
   isActive: boolean('is_active').notNull().default(true),
+  mustChangePassword: boolean('must_change_password').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -91,8 +92,17 @@ export const teamSettings = pgTable('team_settings', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const authRateLimits = pgTable('auth_rate_limits', {
+  key: text('key').primaryKey(),
+  attempts: integer('attempts').notNull().default(0),
+  firstAttemptAt: timestamp('first_attempt_at', { withTimezone: true }).notNull().defaultNow(),
+  lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type TeamRow = typeof teams.$inferSelect;
 export type EmployeeRow = typeof employees.$inferSelect;
 export type AbsenceRow = typeof absences.$inferSelect;
 export type AuditLogRow = typeof auditLogs.$inferSelect;
 export type TeamSettingsRow = typeof teamSettings.$inferSelect;
+export type AuthRateLimitRow = typeof authRateLimits.$inferSelect;

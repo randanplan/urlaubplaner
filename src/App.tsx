@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Database,
   History,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   MapPin,
@@ -13,6 +14,8 @@ import {
 } from 'lucide-react';
 import type { Absence, AuditLogEntry, Employee, Team, TeamSettings } from '../shared/types';
 import {
+  adminResetPassword,
+  changeOwnPassword,
   createAbsence,
   deleteTeam,
   detectBackendHealth,
@@ -40,6 +43,7 @@ import { AdminView } from './components/AdminView';
 import { DachserLogo } from './components/DachserBrand';
 import { DashboardView } from './components/DashboardView';
 import { LoginView } from './components/LoginView';
+import { PasswordModal } from './components/PasswordModal';
 import { TeamCalendarView } from './components/TeamCalendarView';
 
 type Tab = 'dashboard' | 'calendar' | 'admin';
@@ -57,6 +61,7 @@ export default function App() {
   const [dashboardSectionTab, setDashboardSectionTab] = useState<'requests' | 'history'>('requests');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
   const [modalPrefillDate, setModalPrefillDate] = useState<string | undefined>(undefined);
   const [selectedAbsenceModal, setSelectedAbsenceModal] = useState<{
     absenceId: string;
@@ -205,6 +210,33 @@ export default function App() {
       setCurrentUser(saved);
     }
     showToast('Mitarbeiterdaten gespeichert.');
+  };
+
+  const handleChangeOwnPassword = async (currentPassword: string, newPassword: string) => {
+    if (!currentUser) return;
+    const updated = await changeOwnPassword(mode, currentPassword, newPassword, currentUser);
+    await refreshData(mode);
+    setCurrentUser(updated);
+    showToast('Passwort erfolgreich geändert.');
+  };
+
+  const handleAdminResetPassword = async (
+    employeeId: string,
+    newPassword: string,
+    requireChange: boolean,
+  ) => {
+    const updated = await adminResetPassword(
+      mode,
+      employeeId,
+      newPassword,
+      requireChange,
+      currentUser ?? undefined,
+    );
+    await refreshData(mode);
+    if (currentUser && updated.id === currentUser.id) {
+      setCurrentUser(updated);
+    }
+    showToast(`Passwort für ${updated.name} zurückgesetzt.`);
   };
 
   const handleSaveTeam = async (input: UpsertTeamInput) => {
@@ -371,6 +403,18 @@ export default function App() {
           </div>
           <button
             type="button"
+            onClick={() => {
+              setMobileMenuOpen(false);
+              setPasswordModalOpen(true);
+            }}
+            title="Passwort ändern"
+            aria-label="Passwort ändern"
+            className="p-2 rounded-lg text-blue-200 hover:bg-white/10 hover:text-white transition cursor-pointer shrink-0"
+          >
+            <KeyRound className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
             onClick={handleLogout}
             title="Abmelden"
             aria-label="Abmelden"
@@ -468,6 +512,25 @@ export default function App() {
 
         {/* Main Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
+          {currentUser.mustChangePassword && (
+            <div className="mb-5 rounded-xl bg-amber-50 border border-amber-200 border-l-4 border-l-[#FBBA00] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-950">
+                <KeyRound className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  <strong>Passwortwechsel empfohlen:</strong> Dein Passwort wurde zurückgesetzt –
+                  bitte vergib jetzt ein eigenes Passwort.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPasswordModalOpen(true)}
+                className="px-3 py-1.5 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] transition cursor-pointer shrink-0"
+              >
+                Passwort jetzt ändern
+              </button>
+            </div>
+          )}
+
           {activeTab === 'dashboard' && (
             <DashboardView
               currentUser={currentUser}
@@ -506,6 +569,7 @@ export default function App() {
               onSaveTeam={handleSaveTeam}
               onDeleteTeam={handleDeleteTeam}
               onSaveEmployee={handleSaveEmployee}
+              onResetEmployeePassword={handleAdminResetPassword}
               onSaveSettings={handleSaveSettings}
               onResetDemo={handleResetDemo}
             />
@@ -524,6 +588,16 @@ export default function App() {
           prefillDate={modalPrefillDate}
           onClose={() => setModalOpen(false)}
           onSubmit={handleCreateAbsence}
+        />
+      )}
+
+      {/* Password Change Modal */}
+      {passwordModalOpen && (
+        <PasswordModal
+          mode={mode}
+          currentUser={currentUser}
+          onClose={() => setPasswordModalOpen(false)}
+          onChangePassword={handleChangeOwnPassword}
         />
       )}
 

@@ -47,6 +47,7 @@ export interface Employee {
   workingDays: IsoWeekday[];
   color: string;
   isActive: boolean;
+  mustChangePassword?: boolean;
   createdAt: string;
 }
 

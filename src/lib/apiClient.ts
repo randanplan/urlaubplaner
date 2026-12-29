@@ -200,6 +200,110 @@ export async function logoutUser(mode: AppMode): Promise<void> {
   });
 }
 
+export async function changeOwnPassword(
+  mode: AppMode,
+  currentPassword: string,
+  newPassword: string,
+  currentUser: Employee,
+): Promise<Employee> {
+  if (mode === 'demo') {
+    if (currentPassword !== DEMO_PASSWORD) {
+      throw new Error('Das aktuelle Demo-Passwort ist nicht korrekt (Demo-Passwort: "demo").');
+    }
+    if (newPassword.length < 8) {
+      throw new Error('Das neue Passwort muss mindestens 8 Zeichen lang sein.');
+    }
+    if (newPassword === currentPassword) {
+      throw new Error('Das neue Passwort muss sich vom aktuellen Passwort unterscheiden.');
+    }
+    const store = loadDemoStore();
+    const updatedUser: Employee = { ...currentUser, mustChangePassword: false };
+    store.employees = store.employees.map((e) => (e.id === currentUser.id ? updatedUser : e));
+    store.auditLogs = [
+      {
+        id: `log-${crypto.randomUUID().slice(0, 8)}`,
+        category: 'employee',
+        action: 'employee_updated',
+        timestamp: new Date().toISOString(),
+        actorId: currentUser.id,
+        actorName: currentUser.name,
+        targetEmployeeId: currentUser.id,
+        targetEmployeeName: currentUser.name,
+        absenceId: null,
+        summary: `Eigenes Passwort geändert: ${currentUser.name}`,
+        details: ['Passwort per Self-Service aktualisiert (Demo-Modus)'],
+        note: null,
+      },
+      ...store.auditLogs,
+    ];
+    saveDemoStore(store);
+    return updatedUser;
+  }
+
+  const res = await fetchJson<{ ok: boolean; user: Employee }>('/api/auth', {
+    method: 'POST',
+    body: JSON.stringify({
+      action: 'change_password',
+      currentPassword,
+      newPassword,
+    }),
+  });
+  return res.user;
+}
+
+export async function adminResetPassword(
+  mode: AppMode,
+  employeeId: string,
+  newPassword: string,
+  requireChange: boolean,
+  actor?: Employee,
+): Promise<Employee> {
+  if (mode === 'demo') {
+    if (newPassword.length < 8) {
+      throw new Error('Das neue Passwort muss mindestens 8 Zeichen lang sein.');
+    }
+    const store = loadDemoStore();
+    const existing = store.employees.find((e) => e.id === employeeId);
+    if (!existing) throw new Error('Mitarbeiter nicht gefunden.');
+    const effectiveRequire = actor && actor.id === employeeId ? false : requireChange;
+    const updated: Employee = { ...existing, mustChangePassword: effectiveRequire };
+    store.employees = store.employees.map((e) => (e.id === employeeId ? updated : e));
+    store.auditLogs = [
+      {
+        id: `log-${crypto.randomUUID().slice(0, 8)}`,
+        category: 'employee',
+        action: 'employee_updated',
+        timestamp: new Date().toISOString(),
+        actorId: actor?.id ?? null,
+        actorName: actor?.name ?? 'Admin',
+        targetEmployeeId: updated.id,
+        targetEmployeeName: updated.name,
+        absenceId: null,
+        summary: `Passwort durch Admin zurückgesetzt: ${updated.name}`,
+        details: [
+          'Passwort durch Administrator neu gesetzt (Demo-Modus)',
+          ...(effectiveRequire ? ['Passwortwechsel beim nächsten Login angefordert'] : []),
+        ],
+        note: null,
+      },
+      ...store.auditLogs,
+    ];
+    saveDemoStore(store);
+    return updated;
+  }
+
+  const res = await fetchJson<{ employee: Employee }>('/api/employees', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      action: 'reset_password',
+      id: employeeId,
+      password: newPassword,
+      requireChange,
+    }),
+  });
+  return res.employee;
+}
+
 export async function loadAppData(mode: AppMode): Promise<{
   teams: Team[];
   employees: Employee[];

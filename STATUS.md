@@ -3,8 +3,8 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.2.2`
-- **Letzte Aktualisierung:** 2026-12-27
+- **Version:** `0.3.0`
+- **Letzte Aktualisierung:** 2026-12-29
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
 ---
@@ -58,9 +58,9 @@
 - [x] `JWT_SECRET` & `APP_DEFAULT_STATE=DE-RP` in Vercel Environment Variables gesetzt (Production, Preview & Development)
 - [x] Schema idempotent ausgerollt (`api/_lib/bootstrap.ts` synchron zu `api/_lib/schema.ts`)
 - [x] Automatischer Admin-Bootstrap (`admin@team-rlp.de`) inkl. Standard-Team & RLP-Einstellungen beim Erststart
-- [ ] Passwort-Änderung durch eingeloggte Mitarbeiter & Admin-Reset-Flow ergänzen
+- [x] Passwort-Änderung durch eingeloggte Mitarbeiter & Admin-Reset-Flow ergänzen
 - [x] Einfaches Audit-Log (`audit_logs`-Tabelle, `absences.history`, Vorher→Nachher-Diffs bei Kontingenten/Mitarbeitern/Einstellungen & komplette UI-Historie) umgesetzt
-- [ ] Rate-Limiting / Login-Lockout für `/api/auth` prüfen
+- [x] Rate-Limiting / Login-Lockout für `/api/auth` umgesetzt (`auth_rate_limits` in Neon Postgres, HTTP `429` + `Retry-After`)
 
 ### Phase 3: Exporte & Benachrichtigungen
 - [ ] ICS-Kalenderabo (Outlook / Google / Apple Calendar) pro Team oder Mitarbeiter
@@ -73,13 +73,25 @@
 
 ## Bekannte Einschränkungen & Nächste Schritte
 
-1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login unter **Admin → Bearbeiten** mit einem eigenen Passwort versehen werden.
-2. **GitHub-Branch-Stand:** Alle bisherigen Release-Branches (`release/v0.2.1` und `release/v0.2.2` inkl. DACHSER-Redesign und offiziellem Vektorlogo) wurden per Fast-Forward in `main` gemerged; `main` ist der aktive Vercel Production Branch.
-3. **Passwort-Reset:** Im MVP setzt der Admin Start-Passwörter; ein Self-Service-Reset per E-Mail ist für Phase 2/3 vorgesehen.
+1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login über **Passwort ändern** (Sidebar) mit einem eigenen Passwort versehen werden.
+2. **GitHub-Branch-Stand:** Alle bisherigen Release-Branches wurden in `main` gemerged und aufgeräumt; `main` ist der einzige aktive Branch und der Vercel Production Branch.
+3. **Passwort-Reset per E-Mail:** Eingeloggte Mitarbeiter können ihr Passwort jetzt selbst ändern und Admins können jederzeit Einmal-Passwörter vergeben (inkl. Aufhebung von Login-Sperren); ein automatischer E-Mail-Reset-Link folgt optional mit Phase 3 (E-Mail-Benachrichtigungen).
 
 ---
 
 ## Changelog
+
+### `0.3.0` – 2026-12-29 (Phase 2 abgeschlossen)
+- **Self-Service-Passwortwechsel (`api/auth.ts`, `src/components/PasswordModal.tsx`, `src/App.tsx`):**
+  - Eingeloggte Mitarbeiter können ihr Passwort jederzeit über das Schlüssel-Icon in der Sidebar ändern (`action: 'change_password'`, Validierung mind. 8 Zeichen, unterschiedlich zum aktuellen Passwort, Audit-Log-Eintrag).
+  - Hinweis-Banner mit Direkt-Button (**„Passwort jetzt ändern“**), wenn ein Admin den Passwortwechsel beim nächsten Login angefordert hat (`employees.must_change_password`).
+- **Admin-Passwort-Reset-Flow (`api/employees.ts`, `src/components/AdminView.tsx`):**
+  - Eigene Aktion **`Passwort`** pro Mitarbeiter in der Admin-Tabelle öffnet ein Reset-Modal mit sicherem Einmal-Passwort-Generator (`Dach-XXXX-XXXX`), optionaler Passwortwechsel-Pflicht beim nächsten Login, Kopier-Button und Audit-Log-Protokollierung (ohne Passwörter zu loggen).
+  - Setzt gleichzeitig eine eventuell aktive Login-Sperre für den Mitarbeiter zurück.
+- **DB-gestütztes Login-Rate-Limiting & Lockout (`shared/authPolicy.ts`, `api/_lib/rateLimit.ts`, `api/_lib/schema.ts`, `api/_lib/bootstrap.ts`, `api/auth.ts`):**
+  - Neue Tabelle `auth_rate_limits` (idempotent in `bootstrap.ts` ausgerollt) — schützt auch über Serverless-Cold-Starts hinweg.
+  - Sperrt nach **5 Fehlversuchen pro E-Mail** bzw. **15 Fehlversuchen pro IP** innerhalb von 15 Minuten für 15 Minuten (`HTTP 429 Too Many Requests` + `Retry-After`-Header). Erfolgreicher Login oder Admin-Reset hebt die E-Mail-Sperre sofort auf.
+- **Tests & Qualitätssicherung:** Neue Testsuite `tests/authPolicy.test.ts` (+6 Tests → **24/24 Vitest-Tests** bestanden), `npm run typecheck` und `npm run build` ohne Fehler.
 
 ### `0.2.2` – 2026-12-27
 - **DACHSER SE Corporate Design – Niederlassung Koblenz (`#003B7A` / `#004B9B` / `#FBBA00` / `#60ACE3`):**

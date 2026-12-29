@@ -1,15 +1,25 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  Check,
+  Copy,
+  KeyRound,
   Layers,
   Pencil,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Settings,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
+import {
+  PASSWORD_MIN_LENGTH,
+  generateTemporaryPassword,
+  validateNewPassword,
+} from '../../shared/authPolicy';
 import { calculateVacationBalance } from '../../shared/holidays';
 import {
   FEDERAL_STATES,
@@ -39,6 +49,11 @@ interface AdminViewProps {
   onSaveTeam: (input: UpsertTeamInput) => Promise<void>;
   onDeleteTeam: (teamId: string) => Promise<void>;
   onSaveEmployee: (input: UpsertEmployeeInput) => Promise<void>;
+  onResetEmployeePassword: (
+    employeeId: string,
+    newPassword: string,
+    requireChange: boolean,
+  ) => Promise<void>;
   onSaveSettings: (next: Partial<TeamSettings>) => Promise<void>;
   onResetDemo: () => void;
 }
@@ -68,6 +83,7 @@ export function AdminView({
   onSaveTeam,
   onDeleteTeam,
   onSaveEmployee,
+  onResetEmployeePassword,
   onSaveSettings,
   onResetDemo,
 }: AdminViewProps) {
@@ -81,6 +97,57 @@ export function AdminView({
   const [teamForm, setTeamForm] = useState<UpsertTeamInput>(EMPTY_TEAM_FORM);
   const [savingTeam, setSavingTeam] = useState(false);
   const [teamMessage, setTeamMessage] = useState<string | null>(null);
+
+  // Admin password reset modal state
+  const [resetTarget, setResetTarget] = useState<Employee | null>(null);
+  const [resetPasswordValue, setResetPasswordValue] = useState('');
+  const [resetRequireChange, setResetRequireChange] = useState(true);
+  const [resetSubmitting, setResetSubmitting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetCompletedPassword, setResetCompletedPassword] = useState<string | null>(null);
+  const [copiedResetPw, setCopiedResetPw] = useState(false);
+
+  const openPasswordReset = (emp: Employee) => {
+    setResetTarget(emp);
+    setResetPasswordValue(generateTemporaryPassword());
+    setResetRequireChange(true);
+    setResetError(null);
+    setResetCompletedPassword(null);
+    setCopiedResetPw(false);
+  };
+
+  const handlePasswordResetSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    setResetError(null);
+    const validation = validateNewPassword(resetPasswordValue);
+    if (!validation.valid) {
+      setResetError(validation.error ?? 'Ungültiges Passwort.');
+      return;
+    }
+    setResetSubmitting(true);
+    try {
+      await onResetEmployeePassword(resetTarget.id, resetPasswordValue, resetRequireChange);
+      setResetCompletedPassword(resetPasswordValue);
+    } catch (err) {
+      setResetError(
+        err instanceof Error ? err.message : 'Passwort konnte nicht zurückgesetzt werden.',
+      );
+    } finally {
+      setResetSubmitting(false);
+    }
+  };
+
+  const handleCopyResetPassword = async () => {
+    if (!resetCompletedPassword) return;
+    try {
+      await navigator.clipboard.writeText(resetCompletedPassword);
+      setCopiedResetPw(true);
+      window.setTimeout(() => setCopiedResetPw(false), 2000);
+    } catch {
+      // Fallback: user can still select text manually
+    }
+  };
 
   // Employee management state
   const [teamFilterId, setTeamFilterId] = useState<string>('all');
@@ -861,15 +928,26 @@ export function AdminView({
                     <td className="px-4 py-3 text-right font-semibold text-emerald-700">
                       {formatDaysDe(bal.remainingDays)}
                     </td>
-                    <td className="px-5 py-3 text-right">
-                      <button
-                        type="button"
-                        onClick={() => openEditEmployee(emp)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline cursor-pointer"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                        Bearbeiten
-                      </button>
+                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                      <div className="inline-flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => openPasswordReset(emp)}
+                          title="Passwort zurücksetzen / Einmal-Passwort vergeben"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:underline cursor-pointer"
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          Passwort
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openEditEmployee(emp)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#004B9B] hover:underline cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          Bearbeiten
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 );
@@ -1080,6 +1158,148 @@ export function AdminView({
           </button>
         </form>
       </section>
+
+      {/* Admin Password Reset Modal */}
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
+          <div className="w-full max-w-md bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden">
+            <div className="bg-[#003B7A] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#FBBA00]">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <KeyRound className="w-5 h-5 text-[#FBBA00] shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold truncate">Passwort zurücksetzen</h3>
+                  <p className="text-[11px] text-blue-100/80 truncate">
+                    {resetTarget.name} ({resetTarget.email})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResetTarget(null)}
+                aria-label="Schließen"
+                className="p-1.5 rounded-lg text-blue-100 hover:bg-white/10 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {resetCompletedPassword ? (
+              <div className="p-5 space-y-4">
+                <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs text-emerald-900">
+                  Das Passwort für <strong>{resetTarget.name}</strong> wurde neu gesetzt und eine
+                  eventuelle Login-Sperre wurde aufgehoben.
+                </div>
+
+                <div>
+                  <div className="text-xs font-semibold text-slate-700 mb-1.5">
+                    Neues Einmal- / Start-Passwort (nur jetzt sichtbar):
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <code className="flex-1 rounded-lg bg-[#F4F6F9] border border-[#DDE3EC] px-3 py-2 text-sm font-mono font-bold text-[#003B7A] select-all">
+                      {resetCompletedPassword}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={handleCopyResetPassword}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] cursor-pointer shrink-0"
+                    >
+                      {copiedResetPw ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          Kopiert
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Kopieren
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex justify-end pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setResetTarget(null)}
+                    className="px-4 py-2 rounded-lg bg-[#003B7A] text-white text-xs font-semibold hover:bg-[#004B9B] cursor-pointer"
+                  >
+                    Fertig
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handlePasswordResetSubmit} className="p-5 space-y-4">
+                <p className="text-xs text-slate-600">
+                  Vergib ein neues temporäres Passwort. Eine bestehende Login-Sperre (nach
+                  Fehlversuchen) wird dabei automatisch zurückgesetzt.
+                </p>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Neues Passwort (mind. {PASSWORD_MIN_LENGTH} Zeichen)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      required
+                      minLength={PASSWORD_MIN_LENGTH}
+                      value={resetPasswordValue}
+                      onChange={(e) => setResetPasswordValue(e.target.value)}
+                      className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-[#004B9B]/30 focus:border-[#004B9B]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setResetPasswordValue(generateTemporaryPassword())}
+                      title="Neues sicheres Passwort generieren"
+                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer shrink-0"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      Neu
+                    </button>
+                  </div>
+                </div>
+
+                <label className="flex items-start gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={resetRequireChange}
+                    onChange={(e) => setResetRequireChange(e.target.checked)}
+                    className="mt-0.5 rounded border-slate-300 text-[#004B9B]"
+                  />
+                  <span>
+                    Mitarbeiter beim nächsten Login zum Ändern des Passworts auffordern
+                  </span>
+                </label>
+
+                {resetError && (
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
+                    {resetError}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => setResetTarget(null)}
+                    className="px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Abbrechen
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={resetSubmitting}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] transition cursor-pointer disabled:opacity-50"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" />
+                    {resetSubmitting ? 'Setze zurück…' : 'Passwort zurücksetzen'}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
