@@ -910,6 +910,78 @@ export function DashboardView({
             </div>
           </section>
 
+          {/* Upcoming Substitutions for Current User */}
+          {(() => {
+            const upcomingSubstitutions = absences
+              .filter(
+                (a) =>
+                  a.substituteEmployeeId === currentUser.id &&
+                  (a.status === 'approved' || a.status === 'pending') &&
+                  a.endDate >= todayIso,
+              )
+              .sort((a, b) => a.startDate.localeCompare(b.startDate))
+              .slice(0, 6);
+
+            return (
+              <section className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#004B9B]" />
+                    <h3 className="font-semibold text-[#222222]">
+                      Meine kommenden Vertretungen
+                    </h3>
+                  </div>
+                  <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-[#EEF4FB] text-[#003B7A]">
+                    {upcomingSubstitutions.length}
+                  </span>
+                </div>
+                {upcomingSubstitutions.length === 0 ? (
+                  <div className="px-5 py-4 text-xs text-slate-500">
+                    Aktuell bist du für keine kommenden Abwesenheiten als Vertretung eingetragen.
+                  </div>
+                ) : (
+                  <ul className="divide-y divide-slate-100">
+                    {upcomingSubstitutions.map((abs) => {
+                      const absentEmp = employeeMap.get(abs.employeeId);
+                      const typeMeta = ABSENCE_TYPE_META[abs.type];
+                      return (
+                        <li
+                          key={abs.id}
+                          onClick={() => onOpenAbsenceDetail(abs, false)}
+                          className="px-5 py-3 hover:bg-[#F4F6F9] transition cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-[#222222] truncate">
+                              {absentEmp?.name ?? 'Kollege'}
+                            </span>
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full shrink-0 ${
+                                abs.status === 'approved'
+                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {abs.status === 'approved' ? 'Genehmigt' : 'Ausstehend'}
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-600 mt-0.5">
+                            {typeMeta.shortLabel} · {formatDateRangeDe(abs.startDate, abs.endDate)}
+                            {abs.isHalfDay ? ' (½ Tag)' : ''}
+                          </div>
+                          {abs.note && (
+                            <div className="text-[11px] text-slate-500 italic mt-0.5 truncate">
+                              „{abs.note}“
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            );
+          })()}
+
           <section className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs overflow-hidden">
             <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#004B9B]" />

@@ -89,6 +89,9 @@ export const teamSettings = pgTable('team_settings', {
   minPresentEmployees: integer('min_present_employees').notNull().default(3),
   halfDayChristmasEve: boolean('half_day_christmas_eve').notNull().default(true),
   halfDayNewYearsEve: boolean('half_day_new_years_eve').notNull().default(true),
+  notifyOnNewRequest: boolean('notify_on_new_request').notNull().default(true),
+  notifyOnDecision: boolean('notify_on_decision').notNull().default(true),
+  notifySubstitute: boolean('notify_substitute').notNull().default(true),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -9,6 +9,9 @@ export const DEMO_SETTINGS: TeamSettings = {
   minPresentEmployees: 3,
   halfDayChristmasEve: true,
   halfDayNewYearsEve: true,
+  notifyOnNewRequest: true,
+  notifyOnDecision: true,
+  notifySubstitute: true,
   updatedAt: '2026-12-01T08:00:00Z',
 };
 

@@ -15,6 +15,7 @@ import {
 import type { Absence, AuditLogEntry, Employee, Team, TeamSettings } from '../shared/types';
 import {
   adminResetPassword,
+  applyYearEndCarryover,
   changeOwnPassword,
   createAbsence,
   deleteTeam,
@@ -26,6 +27,7 @@ import {
   quickDemoLogin,
   resetDemoStore,
   saveTeamSettings,
+  sendAdminTestEmail,
   updateAbsence,
   updateAbsenceStatus,
   upsertEmployee,
@@ -243,6 +245,34 @@ export default function App() {
     showToast(`Passwort für ${updated.name} zurückgesetzt.`);
   };
 
+  const handleApplyCarryover = async (
+    fromYear: number,
+    toYear: number,
+    entries: Array<{ employeeId: string; nextCarryoverDays: number }>,
+  ) => {
+    const res = await applyYearEndCarryover(
+      mode,
+      fromYear,
+      toYear,
+      entries,
+      currentUser ?? undefined,
+    );
+    await refreshData(mode);
+    showToast(
+      `Jahreswechsel ${fromYear} → ${toYear}: Resturlaub für ${res.updatedCount} Mitarbeiter übertragen.`,
+    );
+  };
+
+  const handleSendTestEmail = async (recipient?: string) => {
+    const res = await sendAdminTestEmail(mode, recipient);
+    showToast(
+      res.testOverrideActive
+        ? 'Test-E-Mail erfolgreich an Test-Empfänger gesendet.'
+        : `Test-E-Mail erfolgreich an ${res.recipient} gesendet.`,
+    );
+    return res;
+  };
+
   const handleSaveTeam = async (input: UpsertTeamInput) => {
     await upsertTeam(mode, input, currentUser ?? undefined);
     await refreshData(mode);
@@ -434,13 +464,13 @@ export default function App() {
   return (
     <div className="min-h-screen flex bg-[#F4F6F9] text-[#222222]">
       {/* Desktop Sidebar (Variante B) */}
-      <aside className="hidden lg:flex lg:flex-col w-60 shrink-0 sticky top-0 h-screen z-30 shadow-sm">
+      <aside className="no-print hidden lg:flex lg:flex-col w-60 shrink-0 sticky top-0 h-screen z-30 shadow-sm">
         {renderSidebarContent(false)}
       </aside>
 
       {/* Mobile Slide-Over Sidebar Drawer */}
       {mobileMenuOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
+        <div className="no-print fixed inset-0 z-50 lg:hidden flex">
           <div
             className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
@@ -455,7 +485,7 @@ export default function App() {
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Demo Mode Banner */}
         {mode === 'demo' && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-center text-xs text-amber-900 flex flex-wrap items-center justify-center gap-2">
+          <div className="no-print bg-amber-50 border-b border-amber-200 px-4 py-1.5 text-center text-xs text-amber-900 flex flex-wrap items-center justify-center gap-2">
             <Database className="w-3.5 h-3.5 text-amber-700" />
             <span>
               <strong>Demo-Modus:</strong> Noch keine Neon-
@@ -466,7 +496,7 @@ export default function App() {
         )}
 
         {/* Mobile Compact Header */}
-        <header className="lg:hidden sticky top-0 z-30 bg-[#003B7A] text-white h-14 px-3 flex items-center justify-between gap-2 border-b-2 border-[#FBBA00]">
+        <header className="no-print lg:hidden sticky top-0 z-30 bg-[#003B7A] text-white h-14 px-3 flex items-center justify-between gap-2 border-b-2 border-[#FBBA00]">
           <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
@@ -493,7 +523,7 @@ export default function App() {
         </header>
 
         {/* Desktop Context Top Bar */}
-        <header className="hidden lg:flex sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#DDE3EC] h-16 px-6 items-center justify-between gap-4">
+        <header className="no-print hidden lg:flex sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#DDE3EC] h-16 px-6 items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0 text-sm">
             <span className="text-slate-500">Urlaubsplanner</span>
             <span className="text-slate-300">/</span>
@@ -517,7 +547,7 @@ export default function App() {
         {/* Main Content */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
           {currentUser.mustChangePassword && (
-            <div className="mb-5 rounded-xl bg-amber-50 border border-amber-200 border-l-4 border-l-[#FBBA00] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="no-print mb-5 rounded-xl bg-amber-50 border border-amber-200 border-l-4 border-l-[#FBBA00] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs sm:text-sm text-amber-950">
                 <KeyRound className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>
@@ -576,6 +606,8 @@ export default function App() {
               onDeleteTeam={handleDeleteTeam}
               onSaveEmployee={handleSaveEmployee}
               onResetEmployeePassword={handleAdminResetPassword}
+              onApplyCarryover={handleApplyCarryover}
+              onSendTestEmail={handleSendTestEmail}
               onSaveSettings={handleSaveSettings}
               onResetDemo={handleResetDemo}
             />

@@ -11,6 +11,7 @@ import {
   GraduationCap,
   GripVertical,
   Plus,
+  Printer,
   RotateCcw,
 } from 'lucide-react';
 import { getGermanHolidays, getIsoWeekday } from '../../shared/holidays';
@@ -311,7 +312,7 @@ export function TeamCalendarView({
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
+      <div className="no-print bg-white rounded-2xl border border-[#DDE3EC] p-4 shadow-xs flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
         <div className="flex flex-wrap items-center gap-3">
           {/* Segmented View Switcher: Monat / Jahr */}
           <div
@@ -469,12 +470,42 @@ export function TeamCalendarView({
 
           <button
             type="button"
+            onClick={() => window.print()}
+            title="Aktuelle Kalenderansicht drucken oder als PDF speichern"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#DDE3EC] bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50 transition cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5 text-[#004B9B]" />
+            Drucken / PDF
+          </button>
+
+          <button
+            type="button"
             onClick={() => onOpenNewModal()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] transition cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
             Eintragen
           </button>
+        </div>
+      </div>
+
+      {/* Print-only DACHSER header for clean A4 landscape schedule */}
+      <div className="print-only mb-3 pb-2 border-b-2 border-[#003B7A]">
+        <div className="flex items-baseline justify-between">
+          <div>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-[#003B7A]">
+              DACHSER SE · Niederlassung Koblenz ({settings.defaultState})
+            </div>
+            <h2 className="text-lg font-bold text-[#222222]">
+              Team-Urlaubsplan · {isYearView ? `Jahr ${year}` : `${MONTH_NAMES_DE[monthIndex]} ${year}`}
+              {teamFilter !== 'all' && teamMap.get(teamFilter)
+                ? ` · ${teamMap.get(teamFilter)!.name}`
+                : ` · ${settings.teamName}`}
+            </h2>
+          </div>
+          <div className="text-xs text-slate-600">
+            Stand: {formatDateDe(todayIso)}
+          </div>
         </div>
       </div>
 

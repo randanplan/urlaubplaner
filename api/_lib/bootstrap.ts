@@ -90,8 +90,24 @@ async function runBootstrap(): Promise<void> {
       min_present_employees integer NOT NULL DEFAULT 3,
       half_day_christmas_eve boolean NOT NULL DEFAULT true,
       half_day_new_years_eve boolean NOT NULL DEFAULT true,
+      notify_on_new_request boolean NOT NULL DEFAULT true,
+      notify_on_decision boolean NOT NULL DEFAULT true,
+      notify_substitute boolean NOT NULL DEFAULT true,
       updated_at timestamp with time zone NOT NULL DEFAULT now()
     )
+  `;
+
+  await sql`
+    ALTER TABLE team_settings
+    ADD COLUMN IF NOT EXISTS notify_on_new_request boolean NOT NULL DEFAULT true
+  `;
+  await sql`
+    ALTER TABLE team_settings
+    ADD COLUMN IF NOT EXISTS notify_on_decision boolean NOT NULL DEFAULT true
+  `;
+  await sql`
+    ALTER TABLE team_settings
+    ADD COLUMN IF NOT EXISTS notify_substitute boolean NOT NULL DEFAULT true
   `;
 
   await sql`

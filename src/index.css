@@ -44,3 +44,33 @@
 .timeline-scroll::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
 }
+
+.print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .timeline-scroll {
+    overflow: visible !important;
+  }
+}

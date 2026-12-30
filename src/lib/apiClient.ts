@@ -331,6 +331,78 @@ export async function requestCalendarSubscription(
   });
 }
 
+export async function applyYearEndCarryover(
+  mode: AppMode,
+  fromYear: number,
+  toYear: number,
+  entries: Array<{ employeeId: string; nextCarryoverDays: number }>,
+  actor?: Employee,
+): Promise<{ updatedCount: number; employees: Employee[] }> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    const map = new Map(entries.map((e) => [e.employeeId, e.nextCarryoverDays]));
+    const details: string[] = [];
+    let updatedCount = 0;
+
+    store.employees = store.employees.map((emp) => {
+      const next = map.get(emp.id);
+      if (next === undefined) return emp;
+      const rounded = Math.max(0, Math.round(next * 10) / 10);
+      updatedCount++;
+      details.push(`${emp.name}: ${emp.carryoverDays} → ${rounded} Tage`);
+      return { ...emp, carryoverDays: rounded };
+    });
+
+    if (updatedCount > 0) {
+      store.auditLogs = [
+        {
+          id: `log-${crypto.randomUUID().slice(0, 8)}`,
+          category: 'employee',
+          action: 'employee_updated',
+          timestamp: new Date().toISOString(),
+          actorId: actor?.id ?? null,
+          actorName: actor?.name ?? 'Admin',
+          targetEmployeeId: null,
+          targetEmployeeName: null,
+          absenceId: null,
+          summary: `Jahreswechsel ${fromYear} → ${toYear}: Resturlaub für ${updatedCount} Mitarbeiter übertragen`,
+          details,
+          note: null,
+        },
+        ...store.auditLogs,
+      ];
+    }
+    saveDemoStore(store);
+    return { updatedCount, employees: store.employees };
+  }
+
+  return fetchJson<{ updatedCount: number; employees: Employee[] }>('/api/employees', {
+    method: 'PATCH',
+    body: JSON.stringify({
+      action: 'apply_carryover',
+      fromYear,
+      toYear,
+      entries,
+    }),
+  });
+}
+
+export async function sendAdminTestEmail(
+  mode: AppMode,
+  recipient?: string,
+): Promise<{ ok: boolean; provider: string; recipient: string; testOverrideActive: boolean }> {
+  if (mode === 'demo') {
+    throw new Error('Test-E-Mails sind nur im Live-Betrieb (mit konfiguriertem Mail-Provider) verfügbar.');
+  }
+  return fetchJson<{ ok: boolean; provider: string; recipient: string; testOverrideActive: boolean }>(
+    '/api/settings',
+    {
+      method: 'POST',
+      body: JSON.stringify({ action: 'test_email', recipient }),
+    },
+  );
+}
+
 export async function loadAppData(mode: AppMode): Promise<{
   teams: Team[];
   employees: Employee[];

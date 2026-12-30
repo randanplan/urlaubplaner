@@ -2,10 +2,16 @@ import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { eq } from 'drizzle-orm';
 import { diffSettingsChanges } from '../shared/history.js';
+import { buildTestEmail } from '../shared/mailTemplates.js';
 import { FEDERAL_STATES, type FederalState, type TeamSettings } from '../shared/types.js';
 import { getSessionUser, parseJsonBody } from './_lib/auth.js';
 import { ensureDatabaseInitialized } from './_lib/bootstrap.js';
 import { getDb, isDatabaseConfigured } from './_lib/db.js';
+import {
+  getMailProviderStatus,
+  getPublicAppUrl,
+  sendNotificationEmail,
+} from './_lib/mailer.js';
 import { auditLogs, teamSettings } from './_lib/schema.js';
 import { DEMO_SETTINGS } from './_lib/seedData.js';
 
@@ -20,6 +26,9 @@ function toSettings(row?: typeof teamSettings.$inferSelect): TeamSettings {
     minPresentEmployees: row.minPresentEmployees,
     halfDayChristmasEve: row.halfDayChristmasEve,
     halfDayNewYearsEve: row.halfDayNewYearsEve,
+    notifyOnNewRequest: row.notifyOnNewRequest,
+    notifyOnDecision: row.notifyOnDecision,
+    notifySubstitute: row.notifySubstitute,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -51,6 +60,54 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         .where(eq(teamSettings.id, 'default'))
         .limit(1);
       return res.status(200).json({ settings: toSettings(row), mode: 'postgres' });
+    }
+
+    if (req.method === 'POST') {
+      if (session.role !== 'admin') {
+        return res.status(403).json({
+          error: 'Nur Administratoren dürfen eine Test-E-Mail auslösen.',
+        });
+      }
+
+      const body = parseJsonBody<{ action?: string; recipient?: string }>(req);
+      if (body.action !== 'test_email') {
+        return res.status(400).json({ error: 'Unbekannte Aktion.' });
+      }
+
+      const status = getMailProviderStatus();
+      if (!status.configured) {
+        return res.status(400).json({
+          error: 'Kein Mail-Provider konfiguriert (RESEND_API_KEY, M365_* oder SMTP_* fehlt).',
+        });
+      }
+
+      const recipient = body.recipient?.trim() || session.email;
+      const providerLabel =
+        status.provider === 'microsoft365'
+          ? 'Microsoft 365 (Graph API)'
+          : status.provider === 'smtp'
+            ? 'Microsoft 365 / SMTP'
+            : 'Resend';
+
+      const mail = buildTestEmail({
+        triggeredByName: session.name,
+        providerLabel,
+        appUrl: getPublicAppUrl(),
+      });
+
+      const result = await sendNotificationEmail({ to: recipient, ...mail });
+      if (!result.sent) {
+        return res.status(502).json({
+          error: `Test-E-Mail über ${providerLabel} konnte nicht zugestellt werden. Bitte Vercel-Logs & API-Key prüfen.`,
+        });
+      }
+
+      return res.status(200).json({
+        ok: true,
+        provider: result.provider,
+        recipient,
+        testOverrideActive: status.testOverrideActive,
+      });
     }
 
     if (req.method === 'PATCH') {
@@ -88,6 +145,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         halfDayNewYearsEve: Boolean(
           body.halfDayNewYearsEve ?? beforeSettings.halfDayNewYearsEve,
         ),
+        notifyOnNewRequest: Boolean(
+          body.notifyOnNewRequest ?? beforeSettings.notifyOnNewRequest ?? true,
+        ),
+        notifyOnDecision: Boolean(
+          body.notifyOnDecision ?? beforeSettings.notifyOnDecision ?? true,
+        ),
+        notifySubstitute: Boolean(
+          body.notifySubstitute ?? beforeSettings.notifySubstitute ?? true,
+        ),
         updatedAt: new Date(),
       };
 
@@ -102,6 +168,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             minPresentEmployees: nextValues.minPresentEmployees,
             halfDayChristmasEve: nextValues.halfDayChristmasEve,
             halfDayNewYearsEve: nextValues.halfDayNewYearsEve,
+            notifyOnNewRequest: nextValues.notifyOnNewRequest,
+            notifyOnDecision: nextValues.notifyOnDecision,
+            notifySubstitute: nextValues.notifySubstitute,
             updatedAt: nextValues.updatedAt,
           },
         })
@@ -109,6 +178,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const afterSettings = toSettings(saved);
       const diffs = diffSettingsChanges(beforeSettings, afterSettings);
+      if ((beforeSettings.notifyOnNewRequest ?? true) !== (afterSettings.notifyOnNewRequest ?? true)) {
+        diffs.push(`Mail bei neuen Anträgen: ${afterSettings.notifyOnNewRequest ? 'Aktiv' : 'Aus'}`);
+      }
+      if ((beforeSettings.notifyOnDecision ?? true) !== (afterSettings.notifyOnDecision ?? true)) {
+        diffs.push(`Mail bei Freigabe/Ablehnung: ${afterSettings.notifyOnDecision ? 'Aktiv' : 'Aus'}`);
+      }
+      if ((beforeSettings.notifySubstitute ?? true) !== (afterSettings.notifySubstitute ?? true)) {
+        diffs.push(`Mail an Vertretung: ${afterSettings.notifySubstitute ? 'Aktiv' : 'Aus'}`);
+      }
 
       if (diffs.length > 0) {
         await db.insert(auditLogs).values({
@@ -121,7 +199,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           targetEmployeeId: null,
           targetEmployeeName: null,
           absenceId: null,
-          summary: 'Team- & Feiertags-Einstellungen geändert',
+          summary: 'Team- & Benachrichtigungs-Einstellungen geändert',
           details: diffs,
           note: null,
         });

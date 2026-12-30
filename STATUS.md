@@ -3,8 +3,8 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.4.1`
-- **Letzte Aktualisierung:** 2026-12-29
+- **Version:** `0.5.0`
+- **Letzte Aktualisierung:** 2026-12-30
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
 ---
@@ -69,17 +69,36 @@
 - [x] Optional: Schulferien Rheinland-Pfalz (2025–2028) als dezente Hintergrund-Markierung im Team-Kalender (`shared/schoolHolidays.ts`)
 - [x] GitHub-Repository angebunden (`https://github.com/randanplan/urlaubplaner` – `release/v0.2.1` & `release/v0.2.2` in `main` gemerged, `main` ist aktiver Vercel Production Branch)
 
+### Phase 4: Praxis-Funktionen für den Alltag (Koblenz)
+- [x] Vertretungs-Benachrichtigung per E-Mail bei Freigabe & Dashboard-Karte **„Meine kommenden Vertretungen“**
+- [x] Jahreswechsel-Assistent (Resturlaub-Übertrag mit optionaler Obergrenze, Live-Vorschau & Audit-Log)
+- [x] Druck- / PDF-Export für Team-Kalender (Querformat) & einzelner DACHSER-Urlaubsschein (A4)
+- [x] Konfigurierbare E-Mail-Auslöser (`notify_on_new_request`, `notify_on_decision`, `notify_substitute`) & **`Test-Mail senden`**-Button im Admin-Bereich
+
 ---
 
 ## Bekannte Einschränkungen & Nächste Schritte
 
 1. **Initiales Admin-Passwort ändern:** Der beim Erststart angelegte Account (`admin@team-rlp.de`) sollte direkt nach dem ersten Login über **Passwort ändern** (Sidebar) mit einem eigenen Passwort versehen werden.
 2. **GitHub-Branch-Stand:** Alle bisherigen Release-Branches wurden in `main` gemerged und aufgeräumt; `main` ist der einzige aktive Branch und der Vercel Production Branch.
-3. **E-Mail-Versand aktivieren:** Sobald in Vercel `RESEND_API_KEY` (vorübergehend) oder die Microsoft-365-Variablen (`M365_*` für Graph API bzw. `SMTP_*` für `smtp.office365.com`) gesetzt werden, startet der automatische Mail-Versand ohne weiteren Code-Umbau.
+3. **E-Mail-Betrieb:** Resend ist im Testmodus live aktiv (`RESEND_API_KEY` + `MAIL_TEST_OVERRIDE_TO`). Für den späteren Umstieg auf das Microsoft 365 Firmenpostfach genügen die `M365_*`- oder `SMTP_*`-Variablen in Vercel (inkl. sofortigem Check per **`Test-Mail senden`** im Admin-Bereich).
 
 ---
 
 ## Changelog
+
+### `0.5.0` – 2026-12-30 (Phase 4: Vertretungen, Jahreswechsel, Druck/PDF & Mail-Steuerung)
+- **Vertretungs-Benachrichtigung & Übersicht (`shared/mailTemplates.ts`, `api/absences.ts`, `src/components/DashboardView.tsx`):**
+  - Bei Freigabe einer Abwesenheit (inkl. Direkt-Freigabe & „Speichern & freigeben“) erhält die eingetragene Vertretung automatisch eine DACHSER-Info-Mail (`buildSubstituteNotificationEmail`).
+  - Neue Dashboard-Karte **„Meine kommenden Vertretungen“** zeigt alle anstehenden Vertretungen klickbar an.
+- **Jahreswechsel-Assistent (`shared/carryover.ts`, `api/employees.ts`, `src/components/CarryoverModal.tsx`, `src/components/AdminView.tsx`):**
+  - Neuer **`Jahreswechsel`**-Assistent berechnet offenen Resturlaub pro Mitarbeiter (`fromYear → toYear`), unterstützt eine optionale maximale Übertrags-Obergrenze sowie manuelle Einzelanpassungen und schreibt alle Änderungen gesammelt ins Audit-Log (`action: 'apply_carryover'`).
+- **Druck- / PDF-Ansicht (`src/index.css`, `shared/printDocuments.ts`, `TeamCalendarView.tsx`, `AbsenceDetailModal.tsx`, `App.tsx`):**
+  - **`Drucken / PDF`** im Team-Kalender mit sauberem `@media print`-Querformat-Layout und DACHSER-Druckkopf.
+  - **`Urlaubsschein / PDF`** im Detail-Modal erzeugt einen druckfertigen A4-Urlaubsschein im DACHSER-Design (inkl. Status, Zeitraum, Abzug, Vertretung, Notizen & Unterschriftszeilen).
+- **E-Mail-Steuerung & Test-Mail (`api/_lib/schema.ts`, `api/_lib/bootstrap.ts`, `api/settings.ts`, `AdminView.tsx`):**
+  - 3 konfigurierbare Mail-Auslöser (`notify_on_new_request`, `notify_on_decision`, `notify_substitute`, idempotent migriert) sowie **`Test-Mail senden`**-Button (`POST /api/settings`, `action: 'test_email'`) im Admin-Bereich.
+- **Tests & Qualitätssicherung:** Neue Testsuite `tests/phase4.test.ts` (+4 Tests → **39/39 Vitest-Tests** bestanden), `npm run typecheck` und `npm run build` ohne Fehler.
 
 ### `0.4.1` – 2026-12-29 (Phase 3 abgeschlossen: E-Mail-Benachrichtigungen)
 - **Multi-Provider-Mailer (`api/_lib/mailer.ts`):**

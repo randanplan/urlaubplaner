@@ -155,7 +155,62 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         workingDays?: IsoWeekday[];
         color?: string;
         isActive?: boolean;
+        fromYear?: number;
+        toYear?: number;
+        entries?: Array<{ employeeId: string; nextCarryoverDays: number }>;
       }>(req);
+
+      if (body.action === 'apply_carryover') {
+        const entries = Array.isArray(body.entries) ? body.entries : [];
+        if (entries.length === 0) {
+          return res.status(400).json({ error: 'Keine Mitarbeiter für den Übertrag ausgewählt.' });
+        }
+
+        const fromYear = Number(body.fromYear) || new Date().getUTCFullYear();
+        const toYear = Number(body.toYear) || fromYear + 1;
+        const allRows = await db.select().from(employees);
+        const rowMap = new Map(allRows.map((r) => [r.id, r]));
+        const details: string[] = [];
+        let updatedCount = 0;
+
+        for (const entry of entries) {
+          const existing = rowMap.get(entry.employeeId);
+          if (!existing) continue;
+          const nextDays = Math.max(0, Math.round(Number(entry.nextCarryoverDays) * 10) / 10);
+          if (!Number.isFinite(nextDays)) continue;
+
+          await db
+            .update(employees)
+            .set({ carryoverDays: nextDays })
+            .where(eq(employees.id, existing.id));
+
+          updatedCount++;
+          details.push(`${existing.name}: ${existing.carryoverDays} → ${nextDays} Tage`);
+        }
+
+        if (updatedCount > 0) {
+          await db.insert(auditLogs).values({
+            id: `log-${crypto.randomUUID()}`,
+            category: 'employee',
+            action: 'employee_updated',
+            timestamp: new Date(),
+            actorId: session.sub,
+            actorName: session.name,
+            targetEmployeeId: null,
+            targetEmployeeName: null,
+            absenceId: null,
+            summary: `Jahreswechsel ${fromYear} → ${toYear}: Resturlaub für ${updatedCount} Mitarbeiter übertragen`,
+            details,
+            note: null,
+          });
+        }
+
+        const refreshed = await db.select().from(employees).orderBy(asc(employees.name));
+        return res.status(200).json({
+          updatedCount,
+          employees: refreshed.map(toPublicEmployee),
+        });
+      }
 
       if (!body.id) {
         return res.status(400).json({ error: 'Mitarbeiter-ID fehlt.' });

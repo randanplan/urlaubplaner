@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import {
+  CalendarRange,
   Check,
   Copy,
   FileSpreadsheet,
@@ -11,6 +12,7 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Send,
   Settings,
   Trash2,
   UserPlus,
@@ -43,6 +45,7 @@ import {
   formatWorkingDaysCompact,
   hexToRgba,
 } from '../lib/format';
+import { CarryoverModal } from './CarryoverModal';
 
 interface AdminViewProps {
   mode: AppMode;
@@ -59,6 +62,14 @@ interface AdminViewProps {
     newPassword: string,
     requireChange: boolean,
   ) => Promise<void>;
+  onApplyCarryover: (
+    fromYear: number,
+    toYear: number,
+    entries: Array<{ employeeId: string; nextCarryoverDays: number }>,
+  ) => Promise<void>;
+  onSendTestEmail: (
+    recipient?: string,
+  ) => Promise<{ ok: boolean; provider: string; recipient: string; testOverrideActive: boolean }>;
   onSaveSettings: (next: Partial<TeamSettings>) => Promise<void>;
   onResetDemo: () => void;
 }
@@ -90,6 +101,8 @@ export function AdminView({
   onDeleteTeam,
   onSaveEmployee,
   onResetEmployeePassword,
+  onApplyCarryover,
+  onSendTestEmail,
   onSaveSettings,
   onResetDemo,
 }: AdminViewProps) {
@@ -97,6 +110,20 @@ export function AdminView({
   const employeeSectionRef = useRef<HTMLElement | null>(null);
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const defaultTeamId = teams[0]?.id ?? 'team-default';
+
+  // Year-end carryover modal & mail notification settings state
+  const [carryoverOpen, setCarryoverOpen] = useState(false);
+  const [notifyOnNewRequest, setNotifyOnNewRequest] = useState(
+    settings.notifyOnNewRequest !== false,
+  );
+  const [notifyOnDecision, setNotifyOnDecision] = useState(settings.notifyOnDecision !== false);
+  const [notifySubstitute, setNotifySubstitute] = useState(settings.notifySubstitute !== false);
+  const [savingMailPrefs, setSavingMailPrefs] = useState(false);
+  const [sendingTestMail, setSendingTestMail] = useState(false);
+  const [mailActionFeedback, setMailActionFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   // Team management state
   const [teamFormOpen, setTeamFormOpen] = useState(false);
@@ -681,6 +708,16 @@ export function AdminView({
               Excel-Export {currentYear}
             </button>
 
+            <button
+              type="button"
+              onClick={() => setCarryoverOpen(true)}
+              title="Resturlaub am Jahresende berechnen und ins neue Jahr übertragen"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FBBA00] bg-[#FFFBEB] text-[#7A5400] text-xs font-semibold hover:bg-[#FEF3C7] cursor-pointer"
+            >
+              <CalendarRange className="w-3.5 h-3.5 text-[#7A5400]" />
+              Jahreswechsel
+            </button>
+
             {mode === 'demo' && (
               <button
                 type="button"
@@ -1225,9 +1262,124 @@ export function AdminView({
 
         <p className="text-xs text-slate-600 leading-relaxed">
           Automatischer Versand bei <strong>neuen Anträgen</strong> (an Admins),{' '}
-          <strong>geänderten Anträgen</strong> (erneute Freigabe) sowie{' '}
-          <strong>Freigaben &amp; Ablehnungen</strong> (an den Mitarbeiter).
+          <strong>geänderten Anträgen</strong> (erneute Freigabe),{' '}
+          <strong>Freigaben &amp; Ablehnungen</strong> (an den Mitarbeiter) sowie an die{' '}
+          <strong>eingetragene Vertretung</strong>.
         </p>
+
+        {/* Mail Trigger Toggles */}
+        <div className="mt-4 space-y-2 rounded-xl bg-[#F4F6F9] border border-[#DDE3EC] p-3.5">
+          <div className="text-xs font-semibold text-[#003B7A] mb-1">
+            Aktive E-Mail-Auslöser
+          </div>
+          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={notifyOnNewRequest}
+              onChange={(e) => setNotifyOnNewRequest(e.target.checked)}
+              className="rounded border-slate-300 text-[#004B9B]"
+            />
+            Neue &amp; geänderte Anträge an Team-/System-Admins senden
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={notifyOnDecision}
+              onChange={(e) => setNotifyOnDecision(e.target.checked)}
+              className="rounded border-slate-300 text-[#004B9B]"
+            />
+            Freigaben &amp; Ablehnungen an den Antragsteller senden
+          </label>
+          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={notifySubstitute}
+              onChange={(e) => setNotifySubstitute(e.target.checked)}
+              className="rounded border-slate-300 text-[#004B9B]"
+            />
+            Info-Mail an die eingetragene Vertretung bei Freigabe senden
+          </label>
+
+          <div className="flex flex-wrap items-center gap-2 pt-2">
+            <button
+              type="button"
+              disabled={savingMailPrefs}
+              onClick={async () => {
+                setSavingMailPrefs(true);
+                setMailActionFeedback(null);
+                try {
+                  await onSaveSettings({
+                    notifyOnNewRequest,
+                    notifyOnDecision,
+                    notifySubstitute,
+                  });
+                  setMailActionFeedback({
+                    type: 'ok',
+                    text: 'E-Mail-Auslöser gespeichert.',
+                  });
+                } catch (err) {
+                  setMailActionFeedback({
+                    type: 'err',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'Einstellungen konnten nicht gespeichert werden.',
+                  });
+                } finally {
+                  setSavingMailPrefs(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#004B9B] text-white text-xs font-semibold hover:bg-[#003B7A] cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingMailPrefs ? 'Speichere…' : 'Auslöser speichern'}
+            </button>
+
+            <button
+              type="button"
+              disabled={sendingTestMail || !mailStatus?.configured}
+              onClick={async () => {
+                setSendingTestMail(true);
+                setMailActionFeedback(null);
+                try {
+                  const res = await onSendTestEmail();
+                  setMailActionFeedback({
+                    type: 'ok',
+                    text: res.testOverrideActive
+                      ? 'Test-E-Mail wurde über Resend an die Test-Umleitungsadresse versendet.'
+                      : `Test-E-Mail erfolgreich an ${res.recipient} versendet.`,
+                  });
+                } catch (err) {
+                  setMailActionFeedback({
+                    type: 'err',
+                    text:
+                      err instanceof Error
+                        ? err.message
+                        : 'Test-E-Mail konnte nicht versendet werden.',
+                  });
+                } finally {
+                  setSendingTestMail(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#004B9B] bg-white text-[#004B9B] text-xs font-semibold hover:bg-[#EEF4FB] cursor-pointer disabled:opacity-45"
+            >
+              <Send className="w-3.5 h-3.5" />
+              {sendingTestMail ? 'Sende Test-Mail…' : 'Test-Mail senden'}
+            </button>
+          </div>
+
+          {mailActionFeedback && (
+            <div
+              className={`mt-2 rounded-lg px-3 py-2 text-xs border ${
+                mailActionFeedback.type === 'ok'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                  : 'bg-rose-50 border-rose-200 text-rose-700'
+              }`}
+            >
+              {mailActionFeedback.text}
+            </div>
+          )}
+        </div>
 
         <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
           <div className="rounded-xl bg-[#F4F6F9] border border-[#DDE3EC] p-3">
@@ -1265,6 +1417,18 @@ export function AdminView({
           </div>
         </div>
       </section>
+
+      {/* Year-End Carryover Modal */}
+      {carryoverOpen && (
+        <CarryoverModal
+          teams={teams}
+          employees={employees}
+          absences={absences}
+          settings={settings}
+          onClose={() => setCarryoverOpen(false)}
+          onApply={onApplyCarryover}
+        />
+      )}
 
       {/* Admin Password Reset Modal */}
       {resetTarget && (

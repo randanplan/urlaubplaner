@@ -7,6 +7,7 @@ import {
   History,
   Info,
   Pencil,
+  Printer,
   Save,
   Trash2,
   UserCheck,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { buildAbsenceHistory } from '../../shared/history';
 import { calculateAbsenceDays, evaluateConflicts } from '../../shared/holidays';
+import { buildAbsenceVoucherHtml } from '../../shared/printDocuments';
 import {
   ABSENCE_TYPE_META,
   type Absence,
@@ -403,6 +405,40 @@ export function AbsenceDetailModal({
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                     Stornieren
+                  </button>
+                )}
+                {owner && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const subEmp = absence.substituteEmployeeId
+                        ? employeeMap.get(absence.substituteEmployeeId)
+                        : undefined;
+                      const decider = absence.decidedBy
+                        ? employeeMap.get(absence.decidedBy)
+                        : undefined;
+                      const team = owner.teamId
+                        ? teams.find((t) => t.id === owner.teamId)
+                        : undefined;
+                      const html = buildAbsenceVoucherHtml({
+                        absence,
+                        employee: owner,
+                        teamName: team?.name ?? owner.department,
+                        organizationName: settings.teamName,
+                        substituteName: subEmp?.name ?? null,
+                        decidedByName: decider?.name ?? null,
+                      });
+                      const win = window.open('', '_blank', 'width=860,height=920');
+                      if (win) {
+                        win.document.open();
+                        win.document.write(html);
+                        win.document.close();
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#DDE3EC] bg-white text-xs font-semibold text-[#003B7A] hover:bg-[#EEF4FB] transition cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5 text-[#004B9B]" />
+                    Urlaubsschein / PDF
                   </button>
                 )}
               </div>

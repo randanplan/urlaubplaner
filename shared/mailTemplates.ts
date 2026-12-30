@@ -243,3 +243,86 @@ export function buildDecisionEmployeeEmail(params: {
 
   return { subject, html, text };
 }
+
+export function buildSubstituteNotificationEmail(params: {
+  substituteName: string;
+  absentEmployeeName: string;
+  teamName?: string;
+  type: AbsenceType;
+  startDate: string;
+  endDate: string;
+  isHalfDay: boolean;
+  note?: string | null;
+  appUrl: string;
+}): RenderedEmail {
+  const typeLabel = ABSENCE_TYPE_META[params.type].label;
+  const rangeText = fmtRange(params.startDate, params.endDate, params.isHalfDay);
+
+  const subject = `Vertretungs-Info: Du vertrittst ${params.absentEmployeeName} (${rangeText})`;
+
+  const rowsHtml = [
+    ['Abwesender Kollege', params.absentEmployeeName],
+    ...(params.teamName ? [['Team', params.teamName]] : []),
+    ['Abwesenheitsart', typeLabel],
+    ['Zeitraum', rangeText],
+    ...(params.note ? [['Hinweis / Übergabe', params.note]] : []),
+  ]
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:6px 12px 6px 0;font-size:13px;color:#64748B;white-space:nowrap;">${escapeHtml(k)}:</td><td style="padding:6px 0;font-size:13px;font-weight:600;color:#222222;">${escapeHtml(v)}</td></tr>`,
+    )
+    .join('');
+
+  const html = wrapDachserHtmlLayout(
+    'Vertretungs-Benachrichtigung',
+    'Genehmigt · Du bist als Vertretung eingetragen',
+    '#EEF4FB',
+    '#003B7A',
+    `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">Hallo ${escapeHtml(params.substituteName)}, die Abwesenheit von <strong>${escapeHtml(params.absentEmployeeName)}</strong> wurde freigegeben und du bist als <strong>Vertretung</strong> eingetragen:</p>
+     <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">${rowsHtml}</table>`,
+    params.appUrl,
+  );
+
+  const text = [
+    `Hallo ${params.substituteName},`,
+    ``,
+    `die Abwesenheit von ${params.absentEmployeeName} wurde freigegeben und du bist als Vertretung eingetragen:`,
+    ...(params.teamName ? [`Team: ${params.teamName}`] : []),
+    `Art: ${typeLabel}`,
+    `Zeitraum: ${rangeText}`,
+    ...(params.note ? [`Hinweis: ${params.note}`] : []),
+    ``,
+    `Im Urlaubsplanner öffnen: ${params.appUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildTestEmail(params: {
+  triggeredByName: string;
+  providerLabel: string;
+  appUrl: string;
+}): RenderedEmail {
+  const subject = 'Test-Benachrichtigung · DACHSER Koblenz Urlaubsplanner';
+  const html = wrapDachserHtmlLayout(
+    'E-Mail-Versand erfolgreich getestet',
+    `Provider: ${params.providerLabel}`,
+    '#ECFDF5',
+    '#047857',
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.5;">Diese Test-E-Mail wurde von <strong>${escapeHtml(params.triggeredByName)}</strong> im Admin-Bereich ausgelöst.</p>
+     <p style="margin:0;font-size:13px;color:#475569;">Der automatische E-Mail-Versand für neue Anträge, Freigaben, Ablehnungen und Vertretungs-Infos funktioniert einwandfrei.</p>`,
+    params.appUrl,
+  );
+
+  const text = [
+    `Test-Benachrichtigung · DACHSER Koblenz Urlaubsplanner`,
+    ``,
+    `Ausgelöst von: ${params.triggeredByName}`,
+    `Aktiver Mail-Provider: ${params.providerLabel}`,
+    ``,
+    `Der E-Mail-Versand funktioniert einwandfrei.`,
+    `App: ${params.appUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}

@@ -117,6 +117,9 @@ export interface TeamSettings {
   minPresentEmployees: number;
   halfDayChristmasEve: boolean;
   halfDayNewYearsEve: boolean;
+  notifyOnNewRequest?: boolean;
+  notifyOnDecision?: boolean;
+  notifySubstitute?: boolean;
   updatedAt: string;
 }
 

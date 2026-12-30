@@ -6,6 +6,7 @@ import { diffAbsenceChanges } from '../shared/history.js';
 import {
   buildDecisionEmployeeEmail,
   buildNewRequestAdminEmail,
+  buildSubstituteNotificationEmail,
   buildUpdatedRequestAdminEmail,
 } from '../shared/mailTemplates.js';
 import {
@@ -115,6 +116,9 @@ function toSettings(row?: typeof teamSettings.$inferSelect): TeamSettings {
     minPresentEmployees: row.minPresentEmployees,
     halfDayChristmasEve: row.halfDayChristmasEve,
     halfDayNewYearsEve: row.halfDayNewYearsEve,
+    notifyOnNewRequest: row.notifyOnNewRequest,
+    notifyOnDecision: row.notifyOnDecision,
+    notifySubstitute: row.notifySubstitute,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -320,7 +324,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         });
       }
 
-      if (initialStatus === 'pending') {
+      if (initialStatus === 'pending' && settings.notifyOnNewRequest !== false) {
         const adminEmails = getAdminEmails(publicEmployees, targetEmployee.teamId);
         if (adminEmails.length > 0) {
           const mail = buildNewRequestAdminEmail({
@@ -338,6 +342,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
           await sendNotificationEmail({ to: adminEmails, ...mail });
         }
+      } else if (
+        initialStatus === 'approved' &&
+        settings.notifySubstitute !== false &&
+        substituteEmp?.email &&
+        substituteEmp.id !== targetEmployee.id
+      ) {
+        const subMail = buildSubstituteNotificationEmail({
+          substituteName: substituteEmp.name,
+          absentEmployeeName: targetEmployee.name,
+          teamName: targetTeam?.name,
+          type,
+          startDate,
+          endDate,
+          isHalfDay,
+          note: trimmedNote,
+          appUrl: getPublicAppUrl(),
+        });
+        await sendNotificationEmail({ to: substituteEmp.email, ...subMail });
       }
 
       return res.status(201).json({
@@ -610,7 +632,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
         }
 
-        if (!isAdmin && hasFieldChanges && targetEmp) {
+        if (!isAdmin && hasFieldChanges && targetEmp && settings.notifyOnNewRequest !== false) {
           const adminEmails = getAdminEmails(publicEmployees, targetEmp.teamId);
           if (adminEmails.length > 0) {
             const mail = buildUpdatedRequestAdminEmail({
@@ -625,20 +647,43 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             });
             await sendNotificationEmail({ to: adminEmails, ...mail });
           }
-        } else if (shouldApproveNow && targetEmp?.email) {
-          const mail = buildDecisionEmployeeEmail({
-            employeeName: targetEmp.name,
-            decision: 'approved',
-            decidedByName: session.name,
-            type: nextType,
-            startDate: nextStartDate,
-            endDate: nextEndDate,
-            isHalfDay: nextIsHalfDay,
-            deductedDays: calculation.deductedVacationDays,
-            adminNote: nextAdminNote,
-            appUrl: getPublicAppUrl(),
-          });
-          await sendNotificationEmail({ to: targetEmp.email, ...mail });
+        } else if (shouldApproveNow && targetEmp) {
+          if (settings.notifyOnDecision !== false && targetEmp.email) {
+            const mail = buildDecisionEmployeeEmail({
+              employeeName: targetEmp.name,
+              decision: 'approved',
+              decidedByName: session.name,
+              type: nextType,
+              startDate: nextStartDate,
+              endDate: nextEndDate,
+              isHalfDay: nextIsHalfDay,
+              deductedDays: calculation.deductedVacationDays,
+              adminNote: nextAdminNote,
+              appUrl: getPublicAppUrl(),
+            });
+            await sendNotificationEmail({ to: targetEmp.email, ...mail });
+          }
+          const nextSubEmp = nextSubstituteEmployeeId
+            ? publicEmployees.find((e) => e.id === nextSubstituteEmployeeId)
+            : undefined;
+          if (
+            settings.notifySubstitute !== false &&
+            nextSubEmp?.email &&
+            nextSubEmp.id !== targetEmp.id
+          ) {
+            const subMail = buildSubstituteNotificationEmail({
+              substituteName: nextSubEmp.name,
+              absentEmployeeName: targetEmp.name,
+              teamName: targetTeam?.name,
+              type: nextType,
+              startDate: nextStartDate,
+              endDate: nextEndDate,
+              isHalfDay: nextIsHalfDay,
+              note: nextNote,
+              appUrl: getPublicAppUrl(),
+            });
+            await sendNotificationEmail({ to: nextSubEmp.email, ...subMail });
+          }
         }
 
         return res.status(200).json({
@@ -745,7 +790,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         note: nextAdminNote,
       });
 
-      if (targetEmp?.email) {
+      const [settingsRow] = await db
+        .select()
+        .from(teamSettings)
+        .where(eq(teamSettings.id, 'default'))
+        .limit(1);
+      const decisionSettings = toSettings(settingsRow);
+
+      if (decisionSettings.notifyOnDecision !== false && targetEmp?.email) {
         const mail = buildDecisionEmployeeEmail({
           employeeName: targetEmp.name,
           decision: nextStatus,
@@ -759,6 +811,36 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           appUrl: getPublicAppUrl(),
         });
         await sendNotificationEmail({ to: targetEmp.email, ...mail });
+      }
+
+      if (
+        nextStatus === 'approved' &&
+        decisionSettings.notifySubstitute !== false &&
+        existing.substituteEmployeeId &&
+        existing.substituteEmployeeId !== existing.employeeId
+      ) {
+        const [subRow] = await db
+          .select()
+          .from(employees)
+          .where(eq(employees.id, existing.substituteEmployeeId))
+          .limit(1);
+        if (subRow?.isActive && subRow.email) {
+          const [teamRow] = targetEmp?.teamId
+            ? await db.select().from(teams).where(eq(teams.id, targetEmp.teamId)).limit(1)
+            : [];
+          const subMail = buildSubstituteNotificationEmail({
+            substituteName: subRow.name,
+            absentEmployeeName: targetEmp?.name ?? 'Kollege',
+            teamName: teamRow?.name,
+            type: existing.type,
+            startDate: existing.startDate,
+            endDate: existing.endDate,
+            isHalfDay: existing.isHalfDay,
+            note: existing.note,
+            appUrl: getPublicAppUrl(),
+          });
+          await sendNotificationEmail({ to: subRow.email, ...subMail });
+        }
       }
 
       return res.status(200).json({ absence: toAbsence(updated) });
