@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  CalendarClock,
   Database,
   History,
   KeyRound,
@@ -12,12 +13,26 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { Absence, AuditLogEntry, Employee, Team, TeamSettings } from '../shared/types';
+import type {
+  Absence,
+  AuditLogEntry,
+  Employee,
+  ShiftGroupMode,
+  ShiftPlanData,
+  ShiftTemplate,
+  Team,
+  TeamSettings,
+} from '../shared/types';
 import {
   adminResetPassword,
+  applyShiftRotation,
   applyYearEndCarryover,
   changeOwnPassword,
   createAbsence,
+  createShiftSwapRequest,
+  deleteShiftAssignment,
+  deleteShiftGroup,
+  deleteShiftTemplate,
   deleteTeam,
   detectBackendHealth,
   fetchSessionUser,
@@ -26,16 +41,22 @@ import {
   logoutUser,
   quickDemoLogin,
   resetDemoStore,
+  respondShiftSwapRequest,
   saveTeamSettings,
   sendAdminTestEmail,
   updateAbsence,
   updateAbsenceStatus,
   upsertEmployee,
+  upsertShiftAssignment,
+  upsertShiftGroup,
+  upsertShiftRotation,
+  upsertShiftTemplate,
   upsertTeam,
   type AppMode,
   type CreateAbsenceInput,
   type UpdateAbsenceInput,
   type UpsertEmployeeInput,
+  type UpsertShiftAssignmentInput,
   type UpsertTeamInput,
 } from './lib/apiClient';
 import { getInitials } from './lib/format';
@@ -46,9 +67,20 @@ import { DachserLogo } from './components/DachserBrand';
 import { DashboardView } from './components/DashboardView';
 import { LoginView } from './components/LoginView';
 import { PasswordModal } from './components/PasswordModal';
+import { ShiftPlanView } from './components/ShiftPlanView';
+import { ShiftRotationModal } from './components/ShiftRotationModal';
+import { ShiftSwapModal } from './components/ShiftSwapModal';
 import { TeamCalendarView } from './components/TeamCalendarView';
 
-type Tab = 'dashboard' | 'calendar' | 'admin';
+type Tab = 'dashboard' | 'calendar' | 'shifts' | 'admin';
+
+const EMPTY_SHIFTS: ShiftPlanData = {
+  templates: [],
+  groups: [],
+  rotations: [],
+  assignments: [],
+  swapRequests: [],
+};
 
 export default function App() {
   const [loading, setLoading] = useState(true);
@@ -59,11 +91,16 @@ export default function App() {
   const [absences, setAbsences] = useState<Absence[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [settings, setSettings] = useState<TeamSettings | null>(null);
+  const [shifts, setShifts] = useState<ShiftPlanData>(EMPTY_SHIFTS);
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [dashboardSectionTab, setDashboardSectionTab] = useState<'requests' | 'history'>('requests');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [passwordModalOpen, setPasswordModalOpen] = useState(false);
+  const [rotationModalOpen, setRotationModalOpen] = useState(false);
+  const [swapModalState, setSwapModalState] = useState<{ open: boolean; prefillDate?: string }>({
+    open: false,
+  });
   const [modalPrefillDate, setModalPrefillDate] = useState<string | undefined>(undefined);
   const [selectedAbsenceModal, setSelectedAbsenceModal] = useState<{
     absenceId: string;
@@ -88,6 +125,7 @@ export default function App() {
     setAbsences(data.absences);
     setAuditLogs(data.auditLogs);
     setSettings(data.settings);
+    setShifts(data.shifts);
   }, []);
 
   useEffect(() => {
@@ -299,10 +337,110 @@ export default function App() {
     setAbsences(fresh.absences);
     setAuditLogs(fresh.auditLogs);
     setSettings(fresh.settings);
+    setShifts(fresh.shifts);
     const updatedUser =
       fresh.employees.find((e) => e.id === currentUser?.id) ?? fresh.employees[0];
     setCurrentUser(updatedUser);
     showToast('Demo-Daten wurden zurückgesetzt.');
+  };
+
+  // Shift Plan Handlers
+  const handleSaveShiftAssignment = async (input: UpsertShiftAssignmentInput) => {
+    await upsertShiftAssignment(mode, input, currentUser ?? undefined);
+    await refreshData(mode);
+    showToast('Schicht gespeichert.');
+  };
+
+  const handleDeleteShiftAssignment = async (employeeId: string, date: string) => {
+    await deleteShiftAssignment(mode, employeeId, date);
+    await refreshData(mode);
+    showToast('Schicht entfernt.');
+  };
+
+  const handleApplyShiftRotation = async (params: {
+    startDate: string;
+    endDate: string;
+    preserveManual: boolean;
+    teamId?: string;
+  }) => {
+    const res = await applyShiftRotation(mode, params, currentUser ?? undefined);
+    await refreshData(mode);
+    showToast(
+      `Rotation ausgerollt: ${res.appliedCount} Schichten geplant (${res.skippedBlocked} Sperrtage übersprungen).`,
+    );
+  };
+
+  const handleSaveShiftTemplate = async (input: Omit<ShiftTemplate, 'id'> & { id?: string }) => {
+    await upsertShiftTemplate(mode, input, currentUser ?? undefined);
+    await refreshData(mode);
+    showToast('Schichttyp gespeichert.');
+  };
+
+  const handleDeleteShiftTemplate = async (id: string) => {
+    await deleteShiftTemplate(mode, id);
+    await refreshData(mode);
+    showToast('Schichttyp gelöscht.');
+  };
+
+  const handleSaveShiftGroup = async (input: {
+    id?: string;
+    name: string;
+    mode: ShiftGroupMode;
+    primaryTemplateId: string;
+    secondaryTemplateId: string | null;
+    anchorWeekStart: string;
+    memberEmployeeIds: string[];
+  }) => {
+    await upsertShiftGroup(mode, input, currentUser ?? undefined);
+    await refreshData(mode);
+    showToast('Backoffice-Schichtgruppe gespeichert.');
+  };
+
+  const handleDeleteShiftGroup = async (id: string) => {
+    await deleteShiftGroup(mode, id);
+    await refreshData(mode);
+    showToast('Backoffice-Schichtgruppe gelöscht.');
+  };
+
+  const handleSaveShiftRotation = async (input: {
+    employeeId: string;
+    templateIds: string[];
+    anchorWeekStart: string;
+  }) => {
+    await upsertShiftRotation(mode, input);
+    await refreshData(mode);
+    showToast('Standard-Rotation gespeichert.');
+  };
+
+  const handleCreateShiftSwap = async (input: {
+    targetEmployeeId: string;
+    requesterDate: string;
+    targetDate: string;
+    note?: string;
+  }) => {
+    if (!currentUser) return;
+    await createShiftSwapRequest(mode, input, currentUser);
+    await refreshData(mode);
+    showToast('Schichttausch angefragt.');
+  };
+
+  const handleRespondShiftSwap = async (
+    id: string,
+    action: 'colleague_approve' | 'colleague_reject' | 'cancel' | 'admin_approve' | 'admin_reject',
+    adminNote?: string,
+  ) => {
+    if (!currentUser) return;
+    await respondShiftSwapRequest(mode, id, action, currentUser, adminNote);
+    await refreshData(mode);
+    const msg =
+      action === 'admin_approve'
+        ? 'Schichttausch freigegeben & Schichten getauscht.'
+        : action === 'colleague_approve'
+          ? 'Zustimmung gespeichert – wartet auf Admin-Freigabe.'
+          : action === 'cancel'
+            ? 'Tausch-Anfrage storniert.'
+            : 'Schichttausch abgelehnt.';
+    showToast(msg);
   };
 
   if (loading) {
@@ -324,19 +462,28 @@ export default function App() {
   }
 
   const pendingCount = absences.filter((a) => a.status === 'pending').length;
+  const openSwapCount = shifts.swapRequests.filter((s) => {
+    const isOpen = s.status === 'pending_colleague' || s.status === 'colleague_approved';
+    if (!isOpen) return false;
+    if (currentUser.role === 'admin') return true;
+    return s.targetEmployeeId === currentUser.id && s.status === 'pending_colleague';
+  }).length;
 
   const isDashboardActive = activeTab === 'dashboard' && dashboardSectionTab === 'requests';
   const isHistoryActive = activeTab === 'dashboard' && dashboardSectionTab === 'history';
   const isCalendarActive = activeTab === 'calendar';
+  const isShiftsActive = activeTab === 'shifts';
   const isAdminActive = activeTab === 'admin';
 
   const breadcrumbLabel = isCalendarActive
     ? 'Team-Kalender'
-    : isAdminActive
-      ? 'Admin'
-      : isHistoryActive
-        ? 'Historie'
-        : 'Übersicht';
+    : isShiftsActive
+      ? 'Schichtplan'
+      : isAdminActive
+        ? 'Admin'
+        : isHistoryActive
+          ? 'Historie'
+          : 'Übersicht';
 
   const navItemClass = (active: boolean) =>
     `w-full flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition cursor-pointer border-l-4 ${
@@ -397,6 +544,20 @@ export default function App() {
         >
           <Users className={`w-4 h-4 shrink-0 ${isCalendarActive ? 'text-[#FBBA00]' : ''}`} />
           <span className="flex-1 text-left">Team-Kalender</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => handleNavigate('shifts')}
+          className={navItemClass(isShiftsActive)}
+        >
+          <CalendarClock className={`w-4 h-4 shrink-0 ${isShiftsActive ? 'text-[#FBBA00]' : ''}`} />
+          <span className="flex-1 text-left">Schichtplan</span>
+          {openSwapCount > 0 && (
+            <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#FBBA00] text-[#003B7A] text-[11px] font-bold">
+              {openSwapCount}
+            </span>
+          )}
         </button>
 
         <button
@@ -573,9 +734,11 @@ export default function App() {
               absences={absences}
               auditLogs={auditLogs}
               settings={settings}
+              shifts={shifts}
               sectionTab={dashboardSectionTab}
               onSectionTabChange={setDashboardSectionTab}
               onOpenNewModal={() => handleOpenNewModal()}
+              onOpenShiftPlan={() => handleNavigate('shifts')}
               onOpenAbsenceDetail={handleOpenAbsenceDetail}
               onDecideAbsence={handleDecideAbsence}
             />
@@ -594,6 +757,23 @@ export default function App() {
             />
           )}
 
+          {activeTab === 'shifts' && (
+            <ShiftPlanView
+              employees={employees}
+              teams={teams}
+              absences={absences}
+              settings={settings}
+              shifts={shifts}
+              currentUser={currentUser}
+              openSwapCount={openSwapCount}
+              onSaveAssignment={handleSaveShiftAssignment}
+              onDeleteAssignment={handleDeleteShiftAssignment}
+              onApplyRotation={handleApplyShiftRotation}
+              onOpenRotationModal={() => setRotationModalOpen(true)}
+              onOpenSwapModal={(prefillDate) => setSwapModalState({ open: true, prefillDate })}
+            />
+          )}
+
           {activeTab === 'admin' && currentUser.role === 'admin' && (
             <AdminView
               mode={mode}
@@ -602,6 +782,7 @@ export default function App() {
               employees={employees}
               absences={absences}
               settings={settings}
+              shiftTemplates={shifts.templates}
               onSaveTeam={handleSaveTeam}
               onDeleteTeam={handleDeleteTeam}
               onSaveEmployee={handleSaveEmployee}
@@ -609,6 +790,8 @@ export default function App() {
               onApplyCarryover={handleApplyCarryover}
               onSendTestEmail={handleSendTestEmail}
               onSaveSettings={handleSaveSettings}
+              onSaveShiftTemplate={handleSaveShiftTemplate}
+              onDeleteShiftTemplate={handleDeleteShiftTemplate}
               onResetDemo={handleResetDemo}
             />
           )}
@@ -639,6 +822,35 @@ export default function App() {
         />
       )}
 
+      {/* Shift Rotation & Backoffice Groups Modal */}
+      {rotationModalOpen && currentUser.role === 'admin' && (
+        <ShiftRotationModal
+          employees={employees}
+          templates={shifts.templates}
+          groups={shifts.groups}
+          rotations={shifts.rotations}
+          onClose={() => setRotationModalOpen(false)}
+          onSaveGroup={handleSaveShiftGroup}
+          onDeleteGroup={handleDeleteShiftGroup}
+          onSaveRotation={handleSaveShiftRotation}
+        />
+      )}
+
+      {/* Shift Swap Modal */}
+      {swapModalState.open && (
+        <ShiftSwapModal
+          employees={employees}
+          templates={shifts.templates}
+          assignments={shifts.assignments}
+          swapRequests={shifts.swapRequests}
+          currentUser={currentUser}
+          prefillDate={swapModalState.prefillDate}
+          onClose={() => setSwapModalState({ open: false })}
+          onCreateSwap={handleCreateShiftSwap}
+          onRespondSwap={handleRespondShiftSwap}
+        />
+      )}
+
       {/* Absence Detail / Edit Modal */}
       {selectedAbsenceModal && (() => {
         const selectedAbsence = absences.find((a) => a.id === selectedAbsenceModal.absenceId);
@@ -661,7 +873,7 @@ export default function App() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#003B7A] border-l-4 border-[#FBBA00] text-white text-sm font-medium px-4 py-3 shadow-lg">
+        <div className="no-print fixed bottom-5 right-5 z-50 rounded-xl bg-[#003B7A] border-l-4 border-[#FBBA00] text-white text-sm font-medium px-4 py-3 shadow-lg">
           {toast}
         </div>
       )}

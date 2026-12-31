@@ -3,7 +3,7 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.5.0`
+- **Version:** `0.6.0`
 - **Letzte Aktualisierung:** 2026-12-30
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
@@ -38,6 +38,7 @@
 | ADR-05 | Feiertage | `shared/holidays.ts` mit `DE-RP` (11 Feiertage) als Standard | Reine, testbare TS-Logik ohne Node-/DOM-Abhängigkeiten; identisch in Client & API |
 | ADR-06 | Konfliktbehandlung | *Soft-Warnings* statt harter Sperre | Überschneidungen, Vertretungskonflikte & Mindestbesetzung werden klar gewarnt; Admin behält Entscheidungsgewalt |
 | ADR-07 | Demo-Modus | Automatischer Fallback bei fehlender `DATABASE_URL` | Sofort interaktiv auf Vercel testbar, bevor Neon-DB verknüpft wird |
+| ADR-08 | Schichtplan-Modul | Separates Modul (`shared/shifts.ts`, `api/shifts.ts`, `api/shift-swaps.ts`, 9/12 Vercel-Routen) mit harten Sperren bei Urlaub/Krank/Feiertag, Homeoffice-Erlaubnis, oben fixiertem Backoffice (`BO1`/`BO2`) & Standard-Rotation `F → FF → S → M` | Klare Trennung von Urlaubs- und Schichtlogik bei gemeinsamer Abwesenheits-Datenbasis und automatischer Überlagerung |
 
 ---
 
@@ -75,6 +76,13 @@
 - [x] Druck- / PDF-Export für Team-Kalender (Querformat) & einzelner DACHSER-Urlaubsschein (A4)
 - [x] Konfigurierbare E-Mail-Auslöser (`notify_on_new_request`, `notify_on_decision`, `notify_substitute`) & **`Test-Mail senden`**-Button im Admin-Bereich
 
+### Phase 5: Schichtplan-Modul (zusätzlich zum Team-Kalender)
+- [x] Domain-Engine (`shared/shifts.ts`, `tests/shifts.test.ts`): 6 Standard-Schichttypen (`BO1`, `BO2`, `F`, `FF`, `S`, `M`, jeweils inkl. 30 Min. Pause) mit Farbkreis-Tertiärfarben + individuelle Zeitfenster (`IND`)
+- [x] Datenbank-Schema & idempotenter Bootstrap (`shift_templates`, `shift_groups`, `shift_rotations`, `shift_assignments`, `shift_swap_requests`)
+- [x] Serverless API (`api/shifts.ts`, `api/shift-swaps.ts` – gesamt 9/12 Routen) inkl. Demo-Modus-Parität (`src/lib/apiClient.ts`, `api/_lib/seedData.ts`)
+- [x] Schichtplan-Ansicht (`ShiftPlanView.tsx`, `ShiftCellModal.tsx`): Monatsansicht Mo–So + KW-Filter, Backoffice oben fixiert, eigene Zeile hervorgehoben, Homeoffice-Badge, Abwesenheits-Überlagerung, standardmäßig eingeklappte Matrix-Fußzeile (`BO1`, `BO2` | `F`, `FF`, `S`, `M`) mit roter `⚠ 0`-Warnung und A4-Querformat-Druckansicht
+- [x] Backoffice-Gruppen (`fest` vs. `BO1 ↔ BO2`), Standard-Rotation (`F → FF → S → M`), optional 2-stufiger Schichttausch mit direkter Admin-Freigabe (`ShiftRotationModal.tsx`, `ShiftSwapModal.tsx`), Schichttypen-Verwaltung (`ShiftTemplatesAdminSection.tsx`) und Dashboard-Wochenkarte (`MyWeekShiftsCard.tsx`)
+
 ---
 
 ## Bekannte Einschränkungen & Nächste Schritte
@@ -86,6 +94,18 @@
 ---
 
 ## Changelog
+
+### `0.6.0` – 2026-12-30 (Phase 5: Schichtplan-Modul zusätzlich zum Team-Kalender)
+- **Schichtplan-Engine (`shared/shifts.ts`, `shared/types.ts`, `tests/shifts.test.ts`):**
+  - 6 vorkonfigurierte Standard-Schichttypen (immer inkl. 30 Min. Pause → 8,0 Std. netto) mit klassischer Farbkreis-/Tertiärfarben-Palette für klare visuelle Trennung: **Backoffice 1** (`BO1`, `06:00–14:30`, `#0D9488`), **Backoffice 2** (`BO2`, `08:00–16:30`, `#4F46E5`), **Früh** (`F`, `07:00–15:30`, `#65A30D`), **Früh-Früh** (`FF`, `06:00–14:30`, `#1D4ED8`), **Spät** (`S`, `08:30–17:00`, `#EA580C`), **Mittel** (`M`, `08:00–16:30`, `#D97706`) sowie **Individuelle Zeitfenster** (`IND`, `#A21CAF`).
+  - Backoffice-Mitarbeiter (`BO1`/`BO2`) werden getrennt verwaltet (`fest` oder `BO1 ↔ BO2` wöchentlich rotierend) und im Schichtplan immer ganz oben fixiert; Standard-Schichten rotieren automatisch im Muster **`F → FF → S → M`**.
+  - **Harte Sperre** an Feiertagen (`DE-RP`) und genehmigten Abwesenheiten (`Urlaub`, `Krank`, `Sonderurlaub`, `Gleitzeit`), während **Homeoffice (`remote`)** regulär eine Schichtzuweisung mit `HO`-Badge erlaubt. Nachträgliche Abwesenheiten überlagern bestehende Schichten sofort (bleiben bei Storno im Hintergrund erhalten).
+- **Datenbank, API & Demo-Modus (`api/_lib/schema.ts`, `api/_lib/bootstrap.ts`, `api/shifts.ts`, `api/shift-swaps.ts`, `src/lib/apiClient.ts`):**
+  - 5 neue Tabellen idempotent im DB-Bootstrap ausgerollt inkl. Erst-Seed der 6 Standard-Schichten; 2 neue Serverless-Routen (gesamt **9/12** Hobby-Limit) mit serverseitiger Sperr-/Rollenprüfung, Audit-Log und vollständiger Demo-Modus-Parität.
+- **UI & Druckansicht (`ShiftPlanView.tsx`, `ShiftCellModal.tsx`, `ShiftRotationModal.tsx`, `ShiftSwapModal.tsx`, `ShiftTemplatesAdminSection.tsx`, `MyWeekShiftsCard.tsx`, `App.tsx`, `DashboardView.tsx`, `AdminView.tsx`, `index.css`):**
+  - Monatsansicht (Mo–So) mit KW-Filter, Team-Filter, Suche, Mitarbeiter-Zeilenfarben aus dem Urlaubsplan (`emp.color` via `hexToRgba`), hervorgehobener eigener Zeile (`Ich`), standardmäßig eingeklappter Matrix-Fußzeile in fester Reihenfolge (`BO1`, `BO2` | `F`, `FF`, `S`, `M`) inkl. rotem **`⚠ 0`**-Warnchip bei Ausfällen durch Urlaub/Krankheit sowie A4-Querformat-Druckansicht per Button.
+  - Optional 2-stufiger Schichttausch (Kollegen-Zustimmung + jederzeit direkte 1-Klick-Freigabe durch Admin), Schichttypen-Verwaltung im Admin-Bereich und kompakte Wochenkarte **„Meine Schichten diese Woche“** auf dem Dashboard.
+- **Qualitätssicherung:** `tests/shifts.test.ts` (+6 Tests → **45/45 Vitest-Tests** bestanden), `npm run typecheck` und `npm run build` ohne Fehler.
 
 ### `0.5.0` – 2026-12-30 (Phase 4: Vertretungen, Jahreswechsel, Druck/PDF & Mail-Steuerung)
 - **Vertretungs-Benachrichtigung & Übersicht (`shared/mailTemplates.ts`, `api/absences.ts`, `src/components/DashboardView.tsx`):**

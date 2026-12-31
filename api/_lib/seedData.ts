@@ -1,6 +1,23 @@
 import { buildAbsenceHistory } from '../../shared/history.js';
 import { calculateAbsenceDays } from '../../shared/holidays.js';
-import type { Absence, AuditLogEntry, Employee, Team, TeamSettings } from '../../shared/types.js';
+import {
+  DEFAULT_SHIFT_TEMPLATES,
+  DEFAULT_STANDARD_ROTATION_IDS,
+  generateRotationAssignments,
+  getIsoWeekMonday,
+} from '../../shared/shifts.js';
+import type {
+  Absence,
+  AuditLogEntry,
+  Employee,
+  ShiftAssignment,
+  ShiftGroup,
+  ShiftRotation,
+  ShiftSwapRequest,
+  ShiftTemplate,
+  Team,
+  TeamSettings,
+} from '../../shared/types.js';
 
 export const DEMO_SETTINGS: TeamSettings = {
   id: 'default',
@@ -300,3 +317,82 @@ export const DEMO_AUDIT_LOGS: AuditLogEntry[] = [
  * Only accepted when DATABASE_URL is not configured.
  */
 export const DEMO_PASSWORD = 'demo';
+
+export const DEMO_SHIFT_TEMPLATES: ShiftTemplate[] = DEFAULT_SHIFT_TEMPLATES.map((t) => ({ ...t }));
+
+const DEMO_ANCHOR_WEEK = getIsoWeekMonday('2026-12-28');
+
+export const DEMO_SHIFT_GROUPS: ShiftGroup[] = [
+  {
+    id: 'grp-backoffice-1',
+    name: 'Backoffice 1 (Wechsel BO1 ↔ BO2)',
+    mode: 'rotating',
+    primaryTemplateId: 'shift-bo1',
+    secondaryTemplateId: 'shift-bo2',
+    anchorWeekStart: DEMO_ANCHOR_WEEK,
+    memberEmployeeIds: ['emp-admin-1'],
+  },
+  {
+    id: 'grp-backoffice-2',
+    name: 'Backoffice 2 (Wechsel BO2 ↔ BO1)',
+    mode: 'rotating',
+    primaryTemplateId: 'shift-bo2',
+    secondaryTemplateId: 'shift-bo1',
+    anchorWeekStart: DEMO_ANCHOR_WEEK,
+    memberEmployeeIds: ['emp-2'],
+  },
+];
+
+export const DEMO_SHIFT_ROTATIONS: ShiftRotation[] = [
+  {
+    employeeId: 'emp-3',
+    templateIds: [...DEFAULT_STANDARD_ROTATION_IDS], // F -> FF -> S -> M
+    anchorWeekStart: DEMO_ANCHOR_WEEK,
+  },
+  {
+    employeeId: 'emp-4',
+    templateIds: ['shift-ff', 'shift-s', 'shift-m', 'shift-f'],
+    anchorWeekStart: DEMO_ANCHOR_WEEK,
+  },
+  {
+    employeeId: 'emp-5',
+    templateIds: ['shift-s', 'shift-m', 'shift-f', 'shift-ff'],
+    anchorWeekStart: DEMO_ANCHOR_WEEK,
+  },
+];
+
+function buildDemoShiftAssignments(): ShiftAssignment[] {
+  const generated = generateRotationAssignments({
+    startDate: '2026-12-01',
+    endDate: '2027-02-28',
+    employees: DEMO_EMPLOYEES,
+    groups: DEMO_SHIFT_GROUPS,
+    rotations: DEMO_SHIFT_ROTATIONS,
+    templates: DEMO_SHIFT_TEMPLATES,
+    existingAssignments: [],
+    absences: DEMO_ABSENCES,
+    settings: DEMO_SETTINGS,
+    preserveManual: true,
+  });
+
+  const nowIso = '2026-12-28T08:00:00Z';
+  return generated.assignmentsToUpsert.map((d, idx) => ({
+    id: `sa-demo-${idx + 1}`,
+    employeeId: d.employeeId,
+    date: d.date,
+    templateId: d.templateId,
+    customLabel: null,
+    customStartTime: null,
+    customEndTime: null,
+    customBreakMinutes: null,
+    note: null,
+    source: d.source,
+    updatedBy: 'emp-admin-1',
+    updatedAt: nowIso,
+  }));
+}
+
+export const DEMO_SHIFT_ASSIGNMENTS: ShiftAssignment[] = buildDemoShiftAssignments();
+
+export const DEMO_SHIFT_SWAP_REQUESTS: ShiftSwapRequest[] = [];
+

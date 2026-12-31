@@ -32,6 +32,7 @@ import {
   type Employee,
   type HistoryAction,
   type HistoryCategory,
+  type ShiftPlanData,
   type Team,
   type TeamSettings,
 } from '../../shared/types';
@@ -45,6 +46,7 @@ import {
   getStateName,
 } from '../lib/format';
 import { ConflictWarningsList } from './ConflictWarningsList';
+import { MyWeekShiftsCard } from './MyWeekShiftsCard';
 
 interface DashboardViewProps {
   currentUser: Employee;
@@ -53,9 +55,11 @@ interface DashboardViewProps {
   absences: Absence[];
   auditLogs: AuditLogEntry[];
   settings: TeamSettings;
+  shifts: ShiftPlanData;
   sectionTab?: 'requests' | 'history';
   onSectionTabChange?: (tab: 'requests' | 'history') => void;
   onOpenNewModal: () => void;
+  onOpenShiftPlan: () => void;
   onOpenAbsenceDetail: (absence: Absence, startInEdit?: boolean) => void;
   onDecideAbsence: (id: string, action: 'approve' | 'reject' | 'cancel') => Promise<void>;
 }
@@ -109,6 +113,34 @@ const ACTION_BADGE_META: Record<HistoryAction, { label: string; className: strin
     label: 'Einstellungen geändert',
     className: 'bg-indigo-50 text-indigo-700 border border-indigo-200',
   },
+  shift_template_updated: {
+    label: 'Schichttyp geändert',
+    className: 'bg-teal-50 text-teal-800 border border-teal-200',
+  },
+  shift_group_updated: {
+    label: 'Backoffice-Gruppe geändert',
+    className: 'bg-teal-50 text-teal-800 border border-teal-200',
+  },
+  shift_assigned: {
+    label: 'Schicht geplant',
+    className: 'bg-blue-50 text-blue-800 border border-blue-200',
+  },
+  shift_rotation_applied: {
+    label: 'Rotation ausgerollt',
+    className: 'bg-indigo-50 text-indigo-800 border border-indigo-200',
+  },
+  shift_swap_requested: {
+    label: 'Schichttausch angefragt',
+    className: 'bg-amber-50 text-amber-800 border border-amber-200',
+  },
+  shift_swap_approved: {
+    label: 'Schichttausch freigegeben',
+    className: 'bg-emerald-50 text-emerald-700 border border-emerald-200',
+  },
+  shift_swap_rejected: {
+    label: 'Schichttausch abgelehnt',
+    className: 'bg-rose-50 text-rose-700 border border-rose-200',
+  },
 };
 
 export function DashboardView({
@@ -118,9 +150,11 @@ export function DashboardView({
   absences,
   auditLogs,
   settings,
+  shifts,
   sectionTab: controlledSectionTab,
   onSectionTabChange,
   onOpenNewModal,
+  onOpenShiftPlan,
   onOpenAbsenceDetail,
   onDecideAbsence,
 }: DashboardViewProps) {
@@ -336,6 +370,15 @@ export function DashboardView({
           </div>
         </div>
       </div>
+
+      {/* My Shifts This Week (KW) */}
+      <MyWeekShiftsCard
+        currentUser={currentUser}
+        shifts={shifts}
+        absences={absences}
+        settings={settings}
+        onOpenShiftPlan={onOpenShiftPlan}
+      />
 
       {/* Admin 1-Click Approval Queue */}
       {currentUser.role === 'admin' && (

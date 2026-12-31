@@ -16,6 +16,9 @@ import type {
   HistoryCategory,
   IsoWeekday,
   Role,
+  ShiftAssignmentSource,
+  ShiftGroupMode,
+  ShiftSwapStatus,
 } from '../../shared/types.js';
 
 export const teams = pgTable('teams', {
@@ -103,9 +106,86 @@ export const authRateLimits = pgTable('auth_rate_limits', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
+export const shiftTemplates = pgTable('shift_templates', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  shortCode: text('short_code').notNull(),
+  startTime: text('start_time').notNull(),
+  endTime: text('end_time').notNull(),
+  breakMinutes: integer('break_minutes').notNull().default(30),
+  color: text('color').notNull().default('#1D4ED8'),
+  isBackoffice: boolean('is_backoffice').notNull().default(false),
+  sortOrder: integer('sort_order').notNull().default(10),
+  isActive: boolean('is_active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const shiftGroups = pgTable('shift_groups', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  mode: text('mode').$type<ShiftGroupMode>().notNull().default('fixed'),
+  primaryTemplateId: text('primary_template_id').notNull(),
+  secondaryTemplateId: text('secondary_template_id'),
+  anchorWeekStart: text('anchor_week_start').notNull(), // YYYY-MM-DD
+  memberEmployeeIds: jsonb('member_employee_ids').$type<string[]>().notNull().default([]),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const shiftRotations = pgTable('shift_rotations', {
+  employeeId: text('employee_id')
+    .primaryKey()
+    .references(() => employees.id, { onDelete: 'cascade' }),
+  templateIds: jsonb('template_ids').$type<string[]>().notNull().default([]),
+  anchorWeekStart: text('anchor_week_start').notNull(), // YYYY-MM-DD
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const shiftAssignments = pgTable('shift_assignments', {
+  id: text('id').primaryKey(),
+  employeeId: text('employee_id')
+    .notNull()
+    .references(() => employees.id, { onDelete: 'cascade' }),
+  date: text('date').notNull(), // YYYY-MM-DD
+  templateId: text('template_id').references(() => shiftTemplates.id, { onDelete: 'set null' }),
+  customLabel: text('custom_label'),
+  customStartTime: text('custom_start_time'),
+  customEndTime: text('custom_end_time'),
+  customBreakMinutes: integer('custom_break_minutes'),
+  note: text('note'),
+  source: text('source').$type<ShiftAssignmentSource>().notNull().default('manual'),
+  updatedBy: text('updated_by'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const shiftSwapRequests = pgTable('shift_swap_requests', {
+  id: text('id').primaryKey(),
+  requesterId: text('requester_id')
+    .notNull()
+    .references(() => employees.id, { onDelete: 'cascade' }),
+  targetEmployeeId: text('target_employee_id')
+    .notNull()
+    .references(() => employees.id, { onDelete: 'cascade' }),
+  requesterDate: text('requester_date').notNull(),
+  targetDate: text('target_date').notNull(),
+  status: text('status').$type<ShiftSwapStatus>().notNull().default('pending_colleague'),
+  note: text('note'),
+  adminNote: text('admin_note'),
+  colleagueRespondedAt: timestamp('colleague_responded_at', { withTimezone: true }),
+  decidedBy: text('decided_by'),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type TeamRow = typeof teams.$inferSelect;
 export type EmployeeRow = typeof employees.$inferSelect;
 export type AbsenceRow = typeof absences.$inferSelect;
 export type AuditLogRow = typeof auditLogs.$inferSelect;
 export type TeamSettingsRow = typeof teamSettings.$inferSelect;
 export type AuthRateLimitRow = typeof authRateLimits.$inferSelect;
+export type ShiftTemplateRow = typeof shiftTemplates.$inferSelect;
+export type ShiftGroupRow = typeof shiftGroups.$inferSelect;
+export type ShiftRotationRow = typeof shiftRotations.$inferSelect;
+export type ShiftAssignmentRow = typeof shiftAssignments.$inferSelect;
+export type ShiftSwapRequestRow = typeof shiftSwapRequests.$inferSelect;

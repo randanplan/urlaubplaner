@@ -4,6 +4,11 @@ import {
   DEMO_EMPLOYEES,
   DEMO_PASSWORD,
   DEMO_SETTINGS,
+  DEMO_SHIFT_ASSIGNMENTS,
+  DEMO_SHIFT_GROUPS,
+  DEMO_SHIFT_ROTATIONS,
+  DEMO_SHIFT_SWAP_REQUESTS,
+  DEMO_SHIFT_TEMPLATES,
   DEMO_TEAMS,
 } from '../../api/_lib/seedData';
 import {
@@ -14,6 +19,12 @@ import {
   diffTeamChanges,
 } from '../../shared/history';
 import { calculateAbsenceDays, evaluateConflicts } from '../../shared/holidays';
+import {
+  calculateNetShiftMinutes,
+  generateRotationAssignments,
+  getIsoWeekMonday,
+  getShiftDayBlockInfo,
+} from '../../shared/shifts';
 import {
   ABSENCE_TYPE_META,
   type Absence,
@@ -26,6 +37,13 @@ import {
   type Employee,
   type IsoWeekday,
   type Role,
+  type ShiftAssignment,
+  type ShiftGroup,
+  type ShiftGroupMode,
+  type ShiftPlanData,
+  type ShiftRotation,
+  type ShiftSwapRequest,
+  type ShiftTemplate,
   type Team,
   type TeamSettings,
 } from '../../shared/types';
@@ -42,6 +60,17 @@ interface DemoStore {
   absences: Absence[];
   settings: TeamSettings;
   auditLogs: AuditLogEntry[];
+  shifts: ShiftPlanData;
+}
+
+function createInitialShiftDemoData(): ShiftPlanData {
+  return {
+    templates: structuredClone(DEMO_SHIFT_TEMPLATES),
+    groups: structuredClone(DEMO_SHIFT_GROUPS),
+    rotations: structuredClone(DEMO_SHIFT_ROTATIONS),
+    assignments: structuredClone(DEMO_SHIFT_ASSIGNMENTS),
+    swapRequests: structuredClone(DEMO_SHIFT_SWAP_REQUESTS),
+  };
 }
 
 function loadDemoStore(): DemoStore {
@@ -72,14 +101,25 @@ function loadDemoStore(): DemoStore {
         const auditLogs = Array.isArray(parsed.auditLogs)
           ? parsed.auditLogs
           : structuredClone(DEMO_AUDIT_LOGS);
+        const hasShifts = Boolean(parsed.shifts && Array.isArray(parsed.shifts.templates));
+        const shifts: ShiftPlanData = hasShifts
+          ? {
+              templates: parsed.shifts!.templates,
+              groups: Array.isArray(parsed.shifts!.groups) ? parsed.shifts!.groups : [],
+              rotations: Array.isArray(parsed.shifts!.rotations) ? parsed.shifts!.rotations : [],
+              assignments: Array.isArray(parsed.shifts!.assignments) ? parsed.shifts!.assignments : [],
+              swapRequests: Array.isArray(parsed.shifts!.swapRequests) ? parsed.shifts!.swapRequests : [],
+            }
+          : createInitialShiftDemoData();
         const migrated: DemoStore = {
           teams,
           employees,
           absences: parsed.absences,
           settings: parsed.settings,
           auditLogs,
+          shifts,
         };
-        if (!hasTeams) {
+        if (!hasTeams || !hasShifts) {
           saveDemoStore(migrated);
         }
         return migrated;
@@ -94,6 +134,7 @@ function loadDemoStore(): DemoStore {
     absences: structuredClone(DEMO_ABSENCES),
     settings: structuredClone(DEMO_SETTINGS),
     auditLogs: structuredClone(DEMO_AUDIT_LOGS),
+    shifts: createInitialShiftDemoData(),
   };
   saveDemoStore(initial);
   return initial;
@@ -114,6 +155,7 @@ export function resetDemoStore(): DemoStore {
     absences: structuredClone(DEMO_ABSENCES),
     settings: structuredClone(DEMO_SETTINGS),
     auditLogs: structuredClone(DEMO_AUDIT_LOGS),
+    shifts: createInitialShiftDemoData(),
   };
   saveDemoStore(fresh);
   return fresh;
@@ -409,15 +451,23 @@ export async function loadAppData(mode: AppMode): Promise<{
   absences: Absence[];
   settings: TeamSettings;
   auditLogs: AuditLogEntry[];
+  shifts: ShiftPlanData;
 }> {
   if (mode === 'demo') {
     return loadDemoStore();
   }
-  const [teamRes, empRes, absRes, setRes] = await Promise.all([
+  const [teamRes, empRes, absRes, setRes, shiftRes, swapRes] = await Promise.all([
     fetchJson<{ teams: Team[] }>('/api/teams'),
     fetchJson<{ employees: Employee[] }>('/api/employees'),
     fetchJson<{ absences: Absence[]; auditLogs?: AuditLogEntry[] }>('/api/absences'),
     fetchJson<{ settings: TeamSettings }>('/api/settings'),
+    fetchJson<{
+      templates: ShiftTemplate[];
+      groups: ShiftGroup[];
+      rotations: ShiftRotation[];
+      assignments: ShiftAssignment[];
+    }>('/api/shifts'),
+    fetchJson<{ swapRequests: ShiftSwapRequest[] }>('/api/shift-swaps'),
   ]);
   return {
     teams: teamRes.teams,
@@ -425,6 +475,13 @@ export async function loadAppData(mode: AppMode): Promise<{
     absences: absRes.absences,
     settings: setRes.settings,
     auditLogs: absRes.auditLogs ?? [],
+    shifts: {
+      templates: shiftRes.templates,
+      groups: shiftRes.groups,
+      rotations: shiftRes.rotations,
+      assignments: shiftRes.assignments,
+      swapRequests: swapRes.swapRequests,
+    },
   };
 }
 
@@ -1231,3 +1288,534 @@ export async function saveTeamSettings(
   });
   return res.settings;
 }
+
+// ---------------------------------------------------------------------------
+// Schichtplan & Schichttausch Client-API (Postgres + Demo-Parität)
+// ---------------------------------------------------------------------------
+
+export interface UpsertShiftAssignmentInput {
+  employeeId: string;
+  date: string;
+  templateId: string | null;
+  customLabel?: string | null;
+  customStartTime?: string | null;
+  customEndTime?: string | null;
+  customBreakMinutes?: number | null;
+  note?: string | null;
+}
+
+export async function upsertShiftAssignment(
+  mode: AppMode,
+  input: UpsertShiftAssignmentInput,
+  actor?: Employee,
+): Promise<ShiftAssignment> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    if (!input.templateId && (!input.customStartTime || !input.customEndTime)) {
+      throw new Error('Bitte eine Schichtvorlage oder ein individuelles Zeitfenster (Start & Ende) angeben.');
+    }
+    if (!input.templateId && input.customStartTime && input.customEndTime) {
+      calculateNetShiftMinutes(input.customStartTime, input.customEndTime, input.customBreakMinutes ?? 30);
+    }
+    const block = getShiftDayBlockInfo(input.date, input.employeeId, store.absences, store.settings);
+    if (block.blocked) {
+      throw new Error(
+        `Schicht am ${input.date} nicht möglich: Gesperrt durch ${block.label ?? 'Feiertag/Abwesenheit'}.`,
+      );
+    }
+    const nowIso = new Date().toISOString();
+    const existingIdx = store.shifts.assignments.findIndex(
+      (a) => a.employeeId === input.employeeId && a.date === input.date,
+    );
+    const saved: ShiftAssignment = {
+      id: existingIdx >= 0 ? store.shifts.assignments[existingIdx].id : `sa-${crypto.randomUUID().slice(0, 8)}`,
+      employeeId: input.employeeId,
+      date: input.date,
+      templateId: input.templateId,
+      customLabel: input.templateId ? null : (input.customLabel?.trim() || null),
+      customStartTime: input.templateId ? null : (input.customStartTime?.trim() || null),
+      customEndTime: input.templateId ? null : (input.customEndTime?.trim() || null),
+      customBreakMinutes: input.templateId ? null : Math.max(0, Math.round(input.customBreakMinutes ?? 30)),
+      note: input.note?.trim() || null,
+      source: 'manual',
+      updatedBy: actor?.id ?? null,
+      updatedAt: nowIso,
+    };
+    if (existingIdx >= 0) {
+      store.shifts.assignments[existingIdx] = saved;
+    } else {
+      store.shifts.assignments.push(saved);
+    }
+    const targetEmp = store.employees.find((e) => e.id === input.employeeId);
+    store.auditLogs = [
+      {
+        id: `log-${crypto.randomUUID().slice(0, 8)}`,
+        category: 'shift',
+        action: 'shift_assigned',
+        timestamp: nowIso,
+        actorId: actor?.id ?? null,
+        actorName: actor?.name ?? 'Admin',
+        targetEmployeeId: targetEmp?.id ?? input.employeeId,
+        targetEmployeeName: targetEmp?.name ?? null,
+        absenceId: null,
+        summary: `Schicht für ${targetEmp?.name ?? 'Mitarbeiter'} am ${input.date} geplant`,
+        details: [
+          input.templateId
+            ? `Schichttyp: ${store.shifts.templates.find((t) => t.id === input.templateId)?.name ?? input.templateId}`
+            : `Individuell: ${input.customStartTime}–${input.customEndTime}`,
+        ],
+        note: saved.note,
+      },
+      ...store.auditLogs,
+    ];
+    saveDemoStore(store);
+    return saved;
+  }
+
+  const res = await fetchJson<{ assignment: ShiftAssignment }>('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'upsert_assignment', ...input }),
+  });
+  return res.assignment;
+}
+
+export async function deleteShiftAssignment(
+  mode: AppMode,
+  employeeId: string,
+  date: string,
+): Promise<void> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    store.shifts.assignments = store.shifts.assignments.filter(
+      (a) => !(a.employeeId === employeeId && a.date === date),
+    );
+    saveDemoStore(store);
+    return;
+  }
+  await fetchJson('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'delete_assignment', employeeId, date }),
+  });
+}
+
+export async function applyShiftRotation(
+  mode: AppMode,
+  params: {
+    startDate: string;
+    endDate: string;
+    preserveManual?: boolean;
+    teamId?: string;
+  },
+  actor?: Employee,
+): Promise<{ appliedCount: number; skippedBlocked: number; skippedManual: number }> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    const scopedEmployees = store.employees.filter(
+      (e) => e.isActive && (!params.teamId || params.teamId === 'all' || e.teamId === params.teamId),
+    );
+    const result = generateRotationAssignments({
+      startDate: params.startDate,
+      endDate: params.endDate,
+      employees: scopedEmployees,
+      groups: store.shifts.groups,
+      rotations: store.shifts.rotations,
+      templates: store.shifts.templates,
+      existingAssignments: store.shifts.assignments,
+      absences: store.absences,
+      settings: store.settings,
+      preserveManual: params.preserveManual !== false,
+      actorId: actor?.id ?? null,
+    });
+    const nowIso = new Date().toISOString();
+    const map = new Map(store.shifts.assignments.map((a) => [`${a.employeeId}::${a.date}`, a]));
+    for (const draft of result.assignmentsToUpsert) {
+      const key = `${draft.employeeId}::${draft.date}`;
+      const existing = map.get(key);
+      map.set(key, {
+        id: existing?.id ?? `sa-${crypto.randomUUID().slice(0, 8)}`,
+        employeeId: draft.employeeId,
+        date: draft.date,
+        templateId: draft.templateId,
+        customLabel: null,
+        customStartTime: null,
+        customEndTime: null,
+        customBreakMinutes: null,
+        note: null,
+        source: 'rotation',
+        updatedBy: actor?.id ?? null,
+        updatedAt: nowIso,
+      });
+    }
+    store.shifts.assignments = Array.from(map.values());
+    store.auditLogs = [
+      {
+        id: `log-${crypto.randomUUID().slice(0, 8)}`,
+        category: 'shift',
+        action: 'shift_rotation_applied',
+        timestamp: nowIso,
+        actorId: actor?.id ?? null,
+        actorName: actor?.name ?? 'Admin',
+        targetEmployeeId: null,
+        targetEmployeeName: null,
+        absenceId: null,
+        summary: `Schicht-Rotation ausgerollt (${params.startDate} – ${params.endDate})`,
+        details: [
+          `Geplante Schichten: ${result.assignmentsToUpsert.length}`,
+          `Übersprungene Sperrtage: ${result.skippedBlocked}`,
+          `Behaltene manuelle Tage: ${result.skippedManual}`,
+        ],
+        note: null,
+      },
+      ...store.auditLogs,
+    ];
+    saveDemoStore(store);
+    return {
+      appliedCount: result.assignmentsToUpsert.length,
+      skippedBlocked: result.skippedBlocked,
+      skippedManual: result.skippedManual,
+    };
+  }
+
+  return fetchJson('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'apply_rotation', ...params }),
+  });
+}
+
+export async function upsertShiftTemplate(
+  mode: AppMode,
+  input: Omit<ShiftTemplate, 'id'> & { id?: string },
+  actor?: Employee,
+): Promise<ShiftTemplate> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    calculateNetShiftMinutes(input.startTime, input.endTime, input.breakMinutes);
+    const nowIso = new Date().toISOString();
+    const id = input.id?.trim() || `shift-${crypto.randomUUID().slice(0, 8)}`;
+    const saved: ShiftTemplate = { ...input, id, updatedAt: nowIso };
+    const idx = store.shifts.templates.findIndex((t) => t.id === id);
+    if (idx >= 0) {
+      store.shifts.templates[idx] = saved;
+    } else {
+      store.shifts.templates.push(saved);
+    }
+    store.auditLogs = [
+      {
+        id: `log-${crypto.randomUUID().slice(0, 8)}`,
+        category: 'shift',
+        action: 'shift_template_updated',
+        timestamp: nowIso,
+        actorId: actor?.id ?? null,
+        actorName: actor?.name ?? 'Admin',
+        targetEmployeeId: null,
+        targetEmployeeName: null,
+        absenceId: null,
+        summary: `Schichttyp ${idx >= 0 ? 'aktualisiert' : 'erstellt'}: ${saved.name} (${saved.shortCode})`,
+        details: [`Zeit: ${saved.startTime}–${saved.endTime} (${saved.breakMinutes} Min. Pause)`],
+        note: null,
+      },
+      ...store.auditLogs,
+    ];
+    saveDemoStore(store);
+    return saved;
+  }
+
+  const res = await fetchJson<{ template: ShiftTemplate }>('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'upsert_template', ...input }),
+  });
+  return res.template;
+}
+
+export async function deleteShiftTemplate(mode: AppMode, id: string): Promise<void> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    store.shifts.templates = store.shifts.templates.filter((t) => t.id !== id);
+    saveDemoStore(store);
+    return;
+  }
+  await fetchJson('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'delete_template', id }),
+  });
+}
+
+export async function upsertShiftGroup(
+  mode: AppMode,
+  input: {
+    id?: string;
+    name: string;
+    mode: ShiftGroupMode;
+    primaryTemplateId: string;
+    secondaryTemplateId: string | null;
+    anchorWeekStart: string;
+    memberEmployeeIds: string[];
+  },
+  actor?: Employee,
+): Promise<ShiftGroup> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    const nowIso = new Date().toISOString();
+    const id = input.id?.trim() || `grp-${crypto.randomUUID().slice(0, 8)}`;
+    const saved: ShiftGroup = {
+      id,
+      name: input.name.trim(),
+      mode: input.mode,
+      primaryTemplateId: input.primaryTemplateId,
+      secondaryTemplateId: input.secondaryTemplateId,
+      anchorWeekStart: getIsoWeekMonday(input.anchorWeekStart),
+      memberEmployeeIds: input.memberEmployeeIds,
+      updatedAt: nowIso,
+    };
+    const idx = store.shifts.groups.findIndex((g) => g.id === id);
+    if (idx >= 0) {
+      store.shifts.groups[idx] = saved;
+    } else {
+      store.shifts.groups.push(saved);
+    }
+    store.auditLogs = [
+      {
+        id: `log-${crypto.randomUUID().slice(0, 8)}`,
+        category: 'shift',
+        action: 'shift_group_updated',
+        timestamp: nowIso,
+        actorId: actor?.id ?? null,
+        actorName: actor?.name ?? 'Admin',
+        targetEmployeeId: null,
+        targetEmployeeName: null,
+        absenceId: null,
+        summary: `Backoffice-Schichtgruppe ${idx >= 0 ? 'aktualisiert' : 'erstellt'}: ${saved.name}`,
+        details: [`Modus: ${saved.mode === 'rotating' ? 'BO1 ↔ BO2 rotierend' : 'Fest'}`, `Mitglieder: ${saved.memberEmployeeIds.length}`],
+        note: null,
+      },
+      ...store.auditLogs,
+    ];
+    saveDemoStore(store);
+    return saved;
+  }
+
+  const res = await fetchJson<{ group: ShiftGroup }>('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'upsert_group', ...input }),
+  });
+  return res.group;
+}
+
+export async function deleteShiftGroup(mode: AppMode, id: string): Promise<void> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    store.shifts.groups = store.shifts.groups.filter((g) => g.id !== id);
+    saveDemoStore(store);
+    return;
+  }
+  await fetchJson('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'delete_group', id }),
+  });
+}
+
+export async function upsertShiftRotation(
+  mode: AppMode,
+  input: {
+    employeeId: string;
+    templateIds: string[];
+    anchorWeekStart: string;
+  },
+): Promise<ShiftRotation> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    const nowIso = new Date().toISOString();
+    const saved: ShiftRotation = {
+      employeeId: input.employeeId,
+      templateIds: input.templateIds,
+      anchorWeekStart: getIsoWeekMonday(input.anchorWeekStart),
+      updatedAt: nowIso,
+    };
+    const idx = store.shifts.rotations.findIndex((r) => r.employeeId === input.employeeId);
+    if (idx >= 0) {
+      store.shifts.rotations[idx] = saved;
+    } else {
+      store.shifts.rotations.push(saved);
+    }
+    saveDemoStore(store);
+    return saved;
+  }
+
+  const res = await fetchJson<{ rotation: ShiftRotation }>('/api/shifts', {
+    method: 'POST',
+    body: JSON.stringify({ action: 'upsert_rotation', ...input }),
+  });
+  return res.rotation;
+}
+
+export async function createShiftSwapRequest(
+  mode: AppMode,
+  input: {
+    targetEmployeeId: string;
+    requesterDate: string;
+    targetDate: string;
+    note?: string;
+  },
+  currentUser: Employee,
+): Promise<ShiftSwapRequest> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    if (input.targetEmployeeId === currentUser.id) {
+      throw new Error('Bitte einen anderen Kollegen als Tauschpartner wählen.');
+    }
+    const reqAssign = store.shifts.assignments.find(
+      (a) => a.employeeId === currentUser.id && a.date === input.requesterDate,
+    );
+    const tgtAssign = store.shifts.assignments.find(
+      (a) => a.employeeId === input.targetEmployeeId && a.date === input.targetDate,
+    );
+    if (!reqAssign || !tgtAssign) {
+      throw new Error('Für beide ausgewählten Tage muss jeweils eine geplante Schicht vorhanden sein.');
+    }
+    const nowIso = new Date().toISOString();
+    const created: ShiftSwapRequest = {
+      id: `swap-${crypto.randomUUID().slice(0, 8)}`,
+      requesterId: currentUser.id,
+      targetEmployeeId: input.targetEmployeeId,
+      requesterDate: input.requesterDate,
+      targetDate: input.targetDate,
+      status: 'pending_colleague',
+      note: input.note?.trim() || null,
+      adminNote: null,
+      colleagueRespondedAt: null,
+      decidedBy: null,
+      decidedAt: null,
+      createdAt: nowIso,
+    };
+    store.shifts.swapRequests = [created, ...store.shifts.swapRequests];
+    const targetEmp = store.employees.find((e) => e.id === input.targetEmployeeId);
+    store.auditLogs = [
+      {
+        id: `log-${crypto.randomUUID().slice(0, 8)}`,
+        category: 'shift',
+        action: 'shift_swap_requested',
+        timestamp: nowIso,
+        actorId: currentUser.id,
+        actorName: currentUser.name,
+        targetEmployeeId: targetEmp?.id ?? input.targetEmployeeId,
+        targetEmployeeName: targetEmp?.name ?? null,
+        absenceId: null,
+        summary: `Schichttausch angefragt: ${currentUser.name} (${input.requesterDate}) ↔ ${targetEmp?.name ?? 'Kollege'} (${input.targetDate})`,
+        details: [],
+        note: created.note,
+      },
+      ...store.auditLogs,
+    ];
+    saveDemoStore(store);
+    return created;
+  }
+
+  const res = await fetchJson<{ swapRequest: ShiftSwapRequest }>('/api/shift-swaps', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+  return res.swapRequest;
+}
+
+export async function respondShiftSwapRequest(
+  mode: AppMode,
+  id: string,
+  action: 'colleague_approve' | 'colleague_reject' | 'cancel' | 'admin_approve' | 'admin_reject',
+  currentUser: Employee,
+  adminNote?: string,
+): Promise<ShiftSwapRequest> {
+  if (mode === 'demo') {
+    const store = loadDemoStore();
+    const idx = store.shifts.swapRequests.findIndex((s) => s.id === id);
+    if (idx < 0) throw new Error('Schichttausch-Anfrage nicht gefunden.');
+    const swap = store.shifts.swapRequests[idx];
+    const nowIso = new Date().toISOString();
+
+    if (action === 'cancel') {
+      swap.status = 'cancelled';
+      swap.decidedBy = currentUser.id;
+      swap.decidedAt = nowIso;
+    } else if (action === 'colleague_approve') {
+      swap.status = 'colleague_approved';
+      swap.colleagueRespondedAt = nowIso;
+    } else if (action === 'colleague_reject') {
+      swap.status = 'rejected';
+      swap.colleagueRespondedAt = nowIso;
+      swap.decidedBy = currentUser.id;
+      swap.decidedAt = nowIso;
+    } else if (action === 'admin_reject') {
+      swap.status = 'rejected';
+      swap.adminNote = adminNote?.trim() || null;
+      swap.decidedBy = currentUser.id;
+      swap.decidedAt = nowIso;
+    } else if (action === 'admin_approve') {
+      const reqAssign = store.shifts.assignments.find(
+        (a) => a.employeeId === swap.requesterId && a.date === swap.requesterDate,
+      );
+      const tgtAssign = store.shifts.assignments.find(
+        (a) => a.employeeId === swap.targetEmployeeId && a.date === swap.targetDate,
+      );
+      if (!reqAssign || !tgtAssign) {
+        throw new Error('Eine der beiden geplanten Schichten existiert nicht mehr.');
+      }
+      const reqBlock = getShiftDayBlockInfo(swap.targetDate, swap.requesterId, store.absences, store.settings);
+      const tgtBlock = getShiftDayBlockInfo(swap.requesterDate, swap.targetEmployeeId, store.absences, store.settings);
+      if (reqBlock.blocked || tgtBlock.blocked) {
+        throw new Error(`Tausch blockiert wegen Urlaub/Krankheit/Feiertag (${reqBlock.label ?? tgtBlock.label}).`);
+      }
+
+      const reqSnap = {
+        templateId: reqAssign.templateId,
+        customLabel: reqAssign.customLabel,
+        customStartTime: reqAssign.customStartTime,
+        customEndTime: reqAssign.customEndTime,
+        customBreakMinutes: reqAssign.customBreakMinutes,
+        note: reqAssign.note,
+      };
+      const tgtSnap = {
+        templateId: tgtAssign.templateId,
+        customLabel: tgtAssign.customLabel,
+        customStartTime: tgtAssign.customStartTime,
+        customEndTime: tgtAssign.customEndTime,
+        customBreakMinutes: tgtAssign.customBreakMinutes,
+        note: tgtAssign.note,
+      };
+      Object.assign(reqAssign, tgtSnap, { source: 'swap', updatedBy: currentUser.id, updatedAt: nowIso });
+      Object.assign(tgtAssign, reqSnap, { source: 'swap', updatedBy: currentUser.id, updatedAt: nowIso });
+
+      swap.status = 'approved';
+      swap.adminNote = adminNote?.trim() || null;
+      swap.decidedBy = currentUser.id;
+      swap.decidedAt = nowIso;
+
+      store.auditLogs = [
+        {
+          id: `log-${crypto.randomUUID().slice(0, 8)}`,
+          category: 'shift',
+          action: 'shift_swap_approved',
+          timestamp: nowIso,
+          actorId: currentUser.id,
+          actorName: currentUser.name,
+          targetEmployeeId: swap.requesterId,
+          targetEmployeeName: null,
+          absenceId: null,
+          summary: `Schichttausch freigegeben (${swap.requesterDate} ↔ ${swap.targetDate})`,
+          details: [],
+          note: swap.adminNote,
+        },
+        ...store.auditLogs,
+      ];
+    }
+
+    store.shifts.swapRequests[idx] = { ...swap };
+    saveDemoStore(store);
+    return store.shifts.swapRequests[idx];
+  }
+
+  const res = await fetchJson<{ swapRequest: ShiftSwapRequest }>('/api/shift-swaps', {
+    method: 'PATCH',
+    body: JSON.stringify({ id, action, adminNote }),
+  });
+  return res.swapRequest;
+}
+

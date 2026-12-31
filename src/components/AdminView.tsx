@@ -34,6 +34,7 @@ import {
   type FederalState,
   type IsoWeekday,
   type Role,
+  type ShiftTemplate,
   type Team,
   type TeamSettings,
 } from '../../shared/types';
@@ -46,6 +47,7 @@ import {
   hexToRgba,
 } from '../lib/format';
 import { CarryoverModal } from './CarryoverModal';
+import { ShiftTemplatesAdminSection } from './ShiftTemplatesAdminSection';
 
 interface AdminViewProps {
   mode: AppMode;
@@ -54,6 +56,7 @@ interface AdminViewProps {
   employees: Employee[];
   absences: Absence[];
   settings: TeamSettings;
+  shiftTemplates: ShiftTemplate[];
   onSaveTeam: (input: UpsertTeamInput) => Promise<void>;
   onDeleteTeam: (teamId: string) => Promise<void>;
   onSaveEmployee: (input: UpsertEmployeeInput) => Promise<void>;
@@ -71,6 +74,8 @@ interface AdminViewProps {
     recipient?: string,
   ) => Promise<{ ok: boolean; provider: string; recipient: string; testOverrideActive: boolean }>;
   onSaveSettings: (next: Partial<TeamSettings>) => Promise<void>;
+  onSaveShiftTemplate: (input: Omit<ShiftTemplate, 'id'> & { id?: string }) => Promise<void>;
+  onDeleteShiftTemplate: (id: string) => Promise<void>;
   onResetDemo: () => void;
 }
 
@@ -97,6 +102,7 @@ export function AdminView({
   employees,
   absences,
   settings,
+  shiftTemplates,
   onSaveTeam,
   onDeleteTeam,
   onSaveEmployee,
@@ -104,6 +110,8 @@ export function AdminView({
   onApplyCarryover,
   onSendTestEmail,
   onSaveSettings,
+  onSaveShiftTemplate,
+  onDeleteShiftTemplate,
   onResetDemo,
 }: AdminViewProps) {
   const currentYear = new Date().getUTCFullYear();
@@ -1032,6 +1040,13 @@ export function AdminView({
           </table>
         </div>
       </section>
+
+      {/* Shift Templates Management */}
+      <ShiftTemplatesAdminSection
+        templates={shiftTemplates}
+        onSaveTemplate={onSaveShiftTemplate}
+        onDeleteTemplate={onDeleteShiftTemplate}
+      />
 
       {/* Team & Holiday Settings */}
       <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">

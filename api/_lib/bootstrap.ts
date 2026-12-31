@@ -1,8 +1,9 @@
 import { neon } from '@neondatabase/serverless';
 import { count, eq } from 'drizzle-orm';
+import { DEFAULT_SHIFT_TEMPLATES } from '../../shared/shifts.js';
 import { hashPassword } from './auth.js';
 import { getDb, isDatabaseConfigured } from './db.js';
-import { auditLogs, employees, teamSettings, teams } from './schema.js';
+import { auditLogs, employees, shiftTemplates, teamSettings, teams } from './schema.js';
 
 let initPromise: Promise<void> | null = null;
 
@@ -120,7 +121,107 @@ async function runBootstrap(): Promise<void> {
     )
   `;
 
+  await sql`
+    CREATE TABLE IF NOT EXISTS shift_templates (
+      id text PRIMARY KEY NOT NULL,
+      name text NOT NULL,
+      short_code text NOT NULL,
+      start_time text NOT NULL,
+      end_time text NOT NULL,
+      break_minutes integer NOT NULL DEFAULT 30,
+      color text NOT NULL DEFAULT '#1D4ED8',
+      is_backoffice boolean NOT NULL DEFAULT false,
+      sort_order integer NOT NULL DEFAULT 10,
+      is_active boolean NOT NULL DEFAULT true,
+      created_at timestamp with time zone NOT NULL DEFAULT now(),
+      updated_at timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS shift_groups (
+      id text PRIMARY KEY NOT NULL,
+      name text NOT NULL,
+      mode text NOT NULL DEFAULT 'fixed',
+      primary_template_id text NOT NULL,
+      secondary_template_id text,
+      anchor_week_start text NOT NULL,
+      member_employee_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      created_at timestamp with time zone NOT NULL DEFAULT now(),
+      updated_at timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS shift_rotations (
+      employee_id text PRIMARY KEY NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      template_ids jsonb NOT NULL DEFAULT '[]'::jsonb,
+      anchor_week_start text NOT NULL,
+      updated_at timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS shift_assignments (
+      id text PRIMARY KEY NOT NULL,
+      employee_id text NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      date text NOT NULL,
+      template_id text REFERENCES shift_templates(id) ON DELETE SET NULL,
+      custom_label text,
+      custom_start_time text,
+      custom_end_time text,
+      custom_break_minutes integer,
+      note text,
+      source text NOT NULL DEFAULT 'manual',
+      updated_by text,
+      updated_at timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+
+  await sql`
+    CREATE UNIQUE INDEX IF NOT EXISTS shift_assignments_emp_date_idx
+    ON shift_assignments (employee_id, date)
+  `;
+
+  await sql`
+    CREATE TABLE IF NOT EXISTS shift_swap_requests (
+      id text PRIMARY KEY NOT NULL,
+      requester_id text NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      target_employee_id text NOT NULL REFERENCES employees(id) ON DELETE CASCADE,
+      requester_date text NOT NULL,
+      target_date text NOT NULL,
+      status text NOT NULL DEFAULT 'pending_colleague',
+      note text,
+      admin_note text,
+      colleague_responded_at timestamp with time zone,
+      decided_by text,
+      decided_at timestamp with time zone,
+      created_at timestamp with time zone NOT NULL DEFAULT now()
+    )
+  `;
+
   const db = getDb();
+
+  const [{ value: templateCount }] = await db.select({ value: count() }).from(shiftTemplates);
+  if (Number(templateCount) === 0) {
+    for (const tpl of DEFAULT_SHIFT_TEMPLATES) {
+      await db
+        .insert(shiftTemplates)
+        .values({
+          id: tpl.id,
+          name: tpl.name,
+          shortCode: tpl.shortCode,
+          startTime: tpl.startTime,
+          endTime: tpl.endTime,
+          breakMinutes: tpl.breakMinutes,
+          color: tpl.color,
+          isBackoffice: tpl.isBackoffice,
+          sortOrder: tpl.sortOrder,
+          isActive: tpl.isActive,
+        })
+        .onConflictDoNothing();
+    }
+  }
 
   const [{ value: teamCount }] = await db.select({ value: count() }).from(teams);
   if (Number(teamCount) === 0) {

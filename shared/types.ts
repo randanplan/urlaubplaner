@@ -63,9 +63,16 @@ export type HistoryAction =
   | 'team_created'
   | 'team_updated'
   | 'team_deleted'
-  | 'settings_updated';
+  | 'settings_updated'
+  | 'shift_template_updated'
+  | 'shift_group_updated'
+  | 'shift_assigned'
+  | 'shift_rotation_applied'
+  | 'shift_swap_requested'
+  | 'shift_swap_approved'
+  | 'shift_swap_rejected';
 
-export type HistoryCategory = 'absence' | 'employee' | 'team' | 'settings';
+export type HistoryCategory = 'absence' | 'employee' | 'team' | 'settings' | 'shift';
 
 export interface AbsenceHistoryEvent {
   id: string;
@@ -237,3 +244,137 @@ export const ABSENCE_TYPE_META: Record<
     countsAsAbsent: false,
   },
 };
+
+// ---------------------------------------------------------------------------
+// Schichtplan-Datenmodelle (ADR-08)
+// ---------------------------------------------------------------------------
+
+export interface ShiftTemplate {
+  id: string;
+  name: string;
+  shortCode: string;
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  breakMinutes: number;
+  color: string;
+  isBackoffice: boolean;
+  sortOrder: number;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type ShiftGroupMode = 'fixed' | 'rotating';
+
+export interface ShiftGroup {
+  id: string;
+  name: string;
+  mode: ShiftGroupMode;
+  primaryTemplateId: string;
+  secondaryTemplateId: string | null;
+  anchorWeekStart: string; // YYYY-MM-DD (Monday of anchor ISO week)
+  memberEmployeeIds: string[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface ShiftRotation {
+  employeeId: string;
+  templateIds: string[]; // ordered sequence, default F -> FF -> S -> M
+  anchorWeekStart: string; // YYYY-MM-DD (Monday of anchor ISO week)
+  updatedAt?: string;
+}
+
+export type ShiftAssignmentSource = 'rotation' | 'manual' | 'swap';
+
+export interface ShiftAssignment {
+  id: string;
+  employeeId: string;
+  date: string; // YYYY-MM-DD (UTC ISO)
+  templateId: string | null; // null => custom time slot
+  customLabel: string | null;
+  customStartTime: string | null; // HH:MM
+  customEndTime: string | null; // HH:MM
+  customBreakMinutes: number | null;
+  note: string | null;
+  source: ShiftAssignmentSource;
+  updatedBy: string | null;
+  updatedAt: string;
+}
+
+export type ShiftSwapStatus =
+  | 'pending_colleague'
+  | 'colleague_approved'
+  | 'approved'
+  | 'rejected'
+  | 'cancelled';
+
+export interface ShiftSwapRequest {
+  id: string;
+  requesterId: string;
+  targetEmployeeId: string;
+  requesterDate: string; // YYYY-MM-DD
+  targetDate: string; // YYYY-MM-DD
+  status: ShiftSwapStatus;
+  note: string | null;
+  adminNote: string | null;
+  colleagueRespondedAt: string | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  createdAt: string;
+}
+
+export interface ShiftPlanData {
+  templates: ShiftTemplate[];
+  groups: ShiftGroup[];
+  rotations: ShiftRotation[];
+  assignments: ShiftAssignment[];
+  swapRequests: ShiftSwapRequest[];
+}
+
+export interface ShiftDayBlockInfo {
+  blocked: boolean;
+  reason?: 'holiday' | 'absence';
+  label?: string;
+  holidayName?: string;
+  absence?: Absence;
+  isRemote: boolean;
+  remoteAbsence?: Absence;
+  pendingAbsence?: Absence;
+}
+
+export interface EffectiveShiftDisplay {
+  status: 'active' | 'overridden_by_absence' | 'blocked' | 'empty';
+  assignment: ShiftAssignment | null;
+  template: ShiftTemplate | null;
+  label: string | null;
+  shortCode: string | null;
+  startTime: string | null;
+  endTime: string | null;
+  breakMinutes: number;
+  netMinutes: number;
+  color: string | null;
+  blockInfo: ShiftDayBlockInfo;
+}
+
+export interface ShiftDayTemplateCount {
+  templateId: string; // template.id or '__custom__'
+  shortCode: string;
+  name: string;
+  color: string;
+  isBackoffice: boolean;
+  activeCount: number;
+  plannedCount: number;
+  overriddenCount: number;
+  isWarningZero: boolean;
+}
+
+export interface ShiftDaySummary {
+  date: string;
+  isHoliday: boolean;
+  holidayName: string | null;
+  totalActive: number;
+  warningZeroCount: number;
+  countsByTemplate: ShiftDayTemplateCount[];
+}
+
