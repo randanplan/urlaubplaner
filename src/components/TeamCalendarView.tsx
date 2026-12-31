@@ -21,6 +21,7 @@ import {
   type Absence,
   type AbsenceType,
   type Employee,
+  type ShiftPlanData,
   type Team,
   type TeamSettings,
 } from '../../shared/types';
@@ -48,6 +49,7 @@ interface TeamCalendarViewProps {
   employees: Employee[];
   absences: Absence[];
   settings: TeamSettings;
+  shifts: ShiftPlanData;
   onOpenNewModal: (prefillDate?: string) => void;
   onSelectAbsence: (absence: Absence) => void;
 }
@@ -93,6 +95,7 @@ export function TeamCalendarView({
   employees,
   absences,
   settings,
+  shifts,
   onOpenNewModal,
   onSelectAbsence,
 }: TeamCalendarViewProps) {
@@ -997,6 +1000,7 @@ export function TeamCalendarView({
           employees={employees}
           absences={absences}
           settings={settings}
+          shifts={shifts}
           initialYear={year}
           initialTeamId={teamFilter}
           onClose={() => setExportModalOpen(false)}

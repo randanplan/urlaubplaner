@@ -365,6 +365,7 @@ export async function requestCalendarSubscription(
     teamId?: string;
     employeeId?: string;
     includePending?: boolean;
+    includeShifts?: boolean;
   },
 ): Promise<CalendarSubscriptionResult> {
   if (mode === 'demo') {

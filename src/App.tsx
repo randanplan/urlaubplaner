@@ -752,6 +752,7 @@ export default function App() {
               employees={employees}
               absences={absences}
               settings={settings}
+              shifts={shifts}
               onOpenNewModal={handleOpenNewModal}
               onSelectAbsence={(absence) => handleOpenAbsenceDetail(absence, false)}
             />

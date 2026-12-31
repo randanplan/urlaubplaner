@@ -172,8 +172,14 @@ export function getClientIp(req: VercelRequest): string {
   return (req.socket?.remoteAddress || 'unknown').slice(0, 64);
 }
 
-export function signCalendarFeedToken(scope: string, targetId: string): string {
-  const payload = `ics:v1:${scope}:${targetId}`;
+export function signCalendarFeedToken(
+  scope: string,
+  targetId: string,
+  includeShifts = false,
+): string {
+  const payload = includeShifts
+    ? `ics:v2:${scope}:${targetId}:shifts`
+    : `ics:v1:${scope}:${targetId}`;
   return base64UrlEncode(
     crypto.createHmac('sha256', getSigningSecret()).update(payload).digest(),
   ).slice(0, 32);
@@ -183,9 +189,10 @@ export function verifyCalendarFeedToken(
   scope: string,
   targetId: string,
   token: string | undefined,
+  includeShifts = false,
 ): boolean {
   if (!token) return false;
-  const expected = signCalendarFeedToken(scope, targetId);
+  const expected = signCalendarFeedToken(scope, targetId, includeShifts);
   const a = Buffer.from(token);
   const b = Buffer.from(expected);
   if (a.length !== b.length) return false;

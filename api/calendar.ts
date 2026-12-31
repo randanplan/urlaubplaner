@@ -1,7 +1,7 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { asc, eq } from 'drizzle-orm';
 import { buildIcsCalendar } from '../shared/ics.js';
-import type { Absence, Employee, Team } from '../shared/types.js';
+import type { Absence, Employee, ShiftAssignment, ShiftTemplate, Team, TeamSettings } from '../shared/types.js';
 import {
   getSessionUser,
   parseJsonBody,
@@ -10,8 +10,22 @@ import {
 } from './_lib/auth.js';
 import { ensureDatabaseInitialized } from './_lib/bootstrap.js';
 import { getDb, isDatabaseConfigured } from './_lib/db.js';
-import { absences, employees, teamSettings, teams } from './_lib/schema.js';
-import { DEMO_ABSENCES, DEMO_EMPLOYEES, DEMO_SETTINGS, DEMO_TEAMS } from './_lib/seedData.js';
+import {
+  absences,
+  employees,
+  shiftAssignments,
+  shiftTemplates,
+  teamSettings,
+  teams,
+} from './_lib/schema.js';
+import {
+  DEMO_ABSENCES,
+  DEMO_EMPLOYEES,
+  DEMO_SETTINGS,
+  DEMO_SHIFT_ASSIGNMENTS,
+  DEMO_SHIFT_TEMPLATES,
+  DEMO_TEAMS,
+} from './_lib/seedData.js';
 
 type CalendarScope = 'all' | 'team' | 'employee';
 
@@ -57,9 +71,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         teamId?: string;
         employeeId?: string;
         includePending?: boolean;
+        includeShifts?: boolean;
       }>(req);
 
       const scope = normalizeScope(body.scope);
+      const includeShifts = Boolean(body.includeShifts);
       const targetId =
         scope === 'team'
           ? (body.teamId?.trim() || 'team-default')
@@ -67,11 +83,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             ? (body.employeeId?.trim() || session.sub)
             : 'all';
 
-      const token = signCalendarFeedToken(scope, targetId);
+      const token = signCalendarFeedToken(scope, targetId, includeShifts);
       const params = new URLSearchParams({ scope, token });
       if (scope === 'team') params.set('teamId', targetId);
       if (scope === 'employee') params.set('employeeId', targetId);
       if (body.includePending) params.set('includePending', '1');
+      if (includeShifts) params.set('includeShifts', '1');
 
       const baseUrl = getBaseUrl(req);
       const feedUrl = `${baseUrl}/api/calendar?${params.toString()}`;
@@ -87,13 +104,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       const employeeId = typeof req.query.employeeId === 'string' ? req.query.employeeId.trim() : '';
       const token = typeof req.query.token === 'string' ? req.query.token.trim() : undefined;
       const includePending = req.query.includePending === '1' || req.query.includePending === 'true';
+      const includeShifts = req.query.includeShifts === '1' || req.query.includeShifts === 'true';
       const asDownload = req.query.download === '1' || req.query.download === 'true';
 
       const targetId =
         scope === 'team' ? (teamId || 'team-default') : scope === 'employee' ? employeeId : 'all';
 
       const session = getSessionUser(req);
-      const tokenValid = verifyCalendarFeedToken(scope, targetId, token);
+      const tokenValid = verifyCalendarFeedToken(scope, targetId, token, includeShifts);
 
       if (!session && !tokenValid) {
         return res.status(401).json({
@@ -104,12 +122,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       let teamList: Team[] = [];
       let employeeList: Employee[] = [];
       let absenceList: Absence[] = [];
+      let templateList: ShiftTemplate[] = [];
+      let assignmentList: ShiftAssignment[] = [];
       let orgName = DEMO_SETTINGS.teamName;
+      let defaultState: TeamSettings['defaultState'] = DEMO_SETTINGS.defaultState;
 
       if (!isDatabaseConfigured()) {
         teamList = DEMO_TEAMS;
         employeeList = DEMO_EMPLOYEES;
         absenceList = DEMO_ABSENCES;
+        if (includeShifts) {
+          templateList = DEMO_SHIFT_TEMPLATES;
+          assignmentList = DEMO_SHIFT_ASSIGNMENTS;
+        }
       } else {
         await ensureDatabaseInitialized();
         const db = getDb();
@@ -122,6 +147,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
         if (settingsRows[0]?.teamName) {
           orgName = settingsRows[0].teamName;
+        }
+        if (settingsRows[0]?.defaultState) {
+          defaultState = settingsRows[0].defaultState;
         }
 
         teamList = teamRows.map((t) => ({
@@ -167,6 +195,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
           createdAt: row.createdAt.toISOString(),
         }));
+
+        if (includeShifts) {
+          const [tplRows, asgRows] = await Promise.all([
+            db.select().from(shiftTemplates).orderBy(asc(shiftTemplates.sortOrder)),
+            db.select().from(shiftAssignments).orderBy(asc(shiftAssignments.date)),
+          ]);
+          templateList = tplRows.map((r) => ({
+            id: r.id,
+            name: r.name,
+            shortCode: r.shortCode,
+            startTime: r.startTime,
+            endTime: r.endTime,
+            breakMinutes: r.breakMinutes,
+            color: r.color,
+            isBackoffice: r.isBackoffice,
+            sortOrder: r.sortOrder,
+            isActive: r.isActive,
+          }));
+          assignmentList = asgRows.map((r) => ({
+            id: r.id,
+            employeeId: r.employeeId,
+            date: r.date,
+            templateId: r.templateId,
+            customLabel: r.customLabel,
+            customStartTime: r.customStartTime,
+            customEndTime: r.customEndTime,
+            customBreakMinutes: r.customBreakMinutes,
+            note: r.note,
+            source: r.source,
+            updatedBy: r.updatedBy,
+            updatedAt: r.updatedAt.toISOString(),
+          }));
+        }
       }
 
       let filteredEmployees = employeeList;
@@ -185,6 +246,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
       const empIdSet = new Set(filteredEmployees.map((e) => e.id));
       const filteredAbsences = absenceList.filter((a) => empIdSet.has(a.employeeId));
+      const filteredAssignments = includeShifts
+        ? assignmentList.filter((a) => empIdSet.has(a.employeeId))
+        : [];
 
       const icsContent = buildIcsCalendar({
         calendarName,
@@ -192,6 +256,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         employees: employeeList,
         teams: teamList,
         includePending,
+        shifts: includeShifts
+          ? {
+              assignments: filteredAssignments,
+              templates: templateList,
+              allAbsences: absenceList,
+              settings: { defaultState },
+            }
+          : undefined,
       });
 
       const filename = `${slugifyFilename(calendarName)}.ics`;

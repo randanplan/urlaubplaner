@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { buildAbsencesCsv, buildAnnualSummaryCsv } from '../../shared/csvExport';
 import { buildIcsCalendar } from '../../shared/ics';
-import type { Absence, Employee, Team, TeamSettings } from '../../shared/types';
+import type { Absence, Employee, ShiftPlanData, Team, TeamSettings } from '../../shared/types';
 import {
   requestCalendarSubscription,
   type AppMode,
@@ -24,8 +24,12 @@ interface CalendarExportModalProps {
   employees: Employee[];
   absences: Absence[];
   settings: TeamSettings;
+  shifts: ShiftPlanData;
   initialYear: number;
   initialTeamId: string; // 'all' or teamId
+  initialScope?: 'employee' | 'team' | 'all';
+  initialIncludeShifts?: boolean;
+  initialSection?: 'ics' | 'csv';
   onClose: () => void;
 }
 
@@ -61,20 +65,31 @@ export function CalendarExportModal({
   employees,
   absences,
   settings,
+  shifts,
   initialYear,
   initialTeamId,
+  initialScope,
+  initialIncludeShifts,
+  initialSection = 'ics',
   onClose,
 }: CalendarExportModalProps) {
-  const [activeSection, setActiveSection] = useState<'ics' | 'csv'>('ics');
+  const resolvedInitialScope: 'employee' | 'team' | 'all' =
+    initialScope ?? (initialTeamId !== 'all' ? 'team' : 'all');
+
+  const [activeSection, setActiveSection] = useState<'ics' | 'csv'>(initialSection);
 
   // ICS state
-  const [icsScope, setIcsScope] = useState<'employee' | 'team' | 'all'>(
-    initialTeamId !== 'all' ? 'team' : 'all',
-  );
+  const [icsScope, setIcsScope] = useState<'employee' | 'team' | 'all'>(resolvedInitialScope);
   const [icsTeamId, setIcsTeamId] = useState<string>(
     initialTeamId !== 'all' ? initialTeamId : (teams[0]?.id ?? 'team-default'),
   );
   const [icsIncludePending, setIcsIncludePending] = useState(false);
+  const [icsIncludeShifts, setIcsIncludeShifts] = useState<boolean>(
+    initialIncludeShifts ?? resolvedInitialScope === 'employee',
+  );
+  const [shiftsToggledManually, setShiftsToggledManually] = useState<boolean>(
+    initialIncludeShifts !== undefined,
+  );
   const [subscription, setSubscription] = useState<CalendarSubscriptionResult | null>(null);
   const [loadingSub, setLoadingSub] = useState(false);
   const [subError, setSubError] = useState<string | null>(null);
@@ -100,6 +115,7 @@ export function CalendarExportModal({
       teamId: icsScope === 'team' ? icsTeamId : undefined,
       employeeId: icsScope === 'employee' ? currentUserId : undefined,
       includePending: icsIncludePending,
+      includeShifts: icsIncludeShifts,
     })
       .then((res) => {
         if (!cancelled) setSubscription(res);
@@ -116,7 +132,7 @@ export function CalendarExportModal({
     return () => {
       cancelled = true;
     };
-  }, [activeSection, mode, icsScope, icsTeamId, icsIncludePending, currentUserId]);
+  }, [activeSection, mode, icsScope, icsTeamId, icsIncludePending, icsIncludeShifts, currentUserId]);
 
   const handleCopyFeedUrl = async () => {
     if (!subscription?.feedUrl) return;
@@ -126,6 +142,13 @@ export function CalendarExportModal({
       window.setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
       // User can still copy manually from select-all input
+    }
+  };
+
+  const handleScopeChange = (nextScope: 'employee' | 'team' | 'all') => {
+    setIcsScope(nextScope);
+    if (!shiftsToggledManually) {
+      setIcsIncludeShifts(nextScope === 'employee');
     }
   };
 
@@ -151,6 +174,14 @@ export function CalendarExportModal({
       employees,
       teams,
       includePending: icsIncludePending,
+      shifts: icsIncludeShifts
+        ? {
+            assignments: shifts.assignments.filter((a) => empIds.has(a.employeeId)),
+            templates: shifts.templates,
+            allAbsences: absences,
+            settings: { defaultState: settings.defaultState },
+          }
+        : undefined,
     });
 
     triggerFileDownload(
@@ -255,7 +286,7 @@ export function CalendarExportModal({
                   </label>
                   <select
                     value={icsScope}
-                    onChange={(e) => setIcsScope(e.target.value as 'employee' | 'team' | 'all')}
+                    onChange={(e) => handleScopeChange(e.target.value as 'employee' | 'team' | 'all')}
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800"
                   >
                     <option value="all">Alle Teams ({settings.teamName})</option>
@@ -282,15 +313,30 @@ export function CalendarExportModal({
                 )}
               </div>
 
-              <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={icsIncludePending}
-                  onChange={(e) => setIcsIncludePending(e.target.checked)}
-                  className="rounded border-slate-300 text-[#004B9B]"
-                />
-                Ausstehende (noch nicht freigegebene) Anträge ebenfalls anzeigen
-              </label>
+              <div className="space-y-2">
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={icsIncludePending}
+                    onChange={(e) => setIcsIncludePending(e.target.checked)}
+                    className="rounded border-slate-300 text-[#004B9B]"
+                  />
+                  Ausstehende (noch nicht freigegebene) Anträge ebenfalls anzeigen
+                </label>
+
+                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={icsIncludeShifts}
+                    onChange={(e) => {
+                      setShiftsToggledManually(true);
+                      setIcsIncludeShifts(e.target.checked);
+                    }}
+                    className="rounded border-slate-300 text-[#004B9B]"
+                  />
+                  Geplante Schichten mit ausliefern (Zeitfenster, Outlook-Status: Frei)
+                </label>
+              </div>
 
               {mode === 'postgres' ? (
                 <div className="rounded-xl bg-[#F4F6F9] border border-[#DDE3EC] p-3.5 space-y-2.5">
