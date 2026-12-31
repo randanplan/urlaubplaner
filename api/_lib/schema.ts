@@ -95,6 +95,7 @@ export const teamSettings = pgTable('team_settings', {
   notifyOnNewRequest: boolean('notify_on_new_request').notNull().default(true),
   notifyOnDecision: boolean('notify_on_decision').notNull().default(true),
   notifySubstitute: boolean('notify_substitute').notNull().default(true),
+  notifyShiftSwap: boolean('notify_shift_swap').notNull().default(true),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 

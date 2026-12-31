@@ -94,6 +94,7 @@ async function runBootstrap(): Promise<void> {
       notify_on_new_request boolean NOT NULL DEFAULT true,
       notify_on_decision boolean NOT NULL DEFAULT true,
       notify_substitute boolean NOT NULL DEFAULT true,
+      notify_shift_swap boolean NOT NULL DEFAULT true,
       updated_at timestamp with time zone NOT NULL DEFAULT now()
     )
   `;
@@ -109,6 +110,10 @@ async function runBootstrap(): Promise<void> {
   await sql`
     ALTER TABLE team_settings
     ADD COLUMN IF NOT EXISTS notify_substitute boolean NOT NULL DEFAULT true
+  `;
+  await sql`
+    ALTER TABLE team_settings
+    ADD COLUMN IF NOT EXISTS notify_shift_swap boolean NOT NULL DEFAULT true
   `;
 
   await sql`

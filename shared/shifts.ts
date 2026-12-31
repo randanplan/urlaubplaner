@@ -650,3 +650,63 @@ export function aggregateShiftCountsByDay(
 
   return { matrixTemplates, summariesByDate };
 }
+
+/**
+ * Formats a shift assignment concisely for emails and dashboard cards.
+ */
+export function formatShiftLabelForEmail(
+  assignment: Pick<ShiftAssignment, 'templateId' | 'customLabel' | 'customStartTime' | 'customEndTime'>,
+  templateMap: Map<string, ShiftTemplate>,
+): string {
+  const tpl = assignment.templateId ? templateMap.get(assignment.templateId) : undefined;
+  if (tpl) {
+    return `${tpl.name} (${tpl.shortCode}) · ${tpl.startTime}–${tpl.endTime} Uhr`;
+  }
+  const label = assignment.customLabel?.trim() || 'Individuell';
+  return `${label} (IND) · ${assignment.customStartTime ?? '??:??'}–${assignment.customEndTime ?? '??:??'} Uhr`;
+}
+
+/**
+ * Checks whether either participant's OWN assigned date is hard-blocked
+ * (statutory holiday or approved absence with countsAsAbsent=true).
+ * Shift definitions swap while each employee stays on their original date.
+ */
+export function validateShiftSwapBlock(params: {
+  requesterId: string;
+  requesterDate: string;
+  targetEmployeeId: string;
+  targetDate: string;
+  absences: Absence[];
+  settings: Pick<TeamSettings, 'defaultState'>;
+}): {
+  blocked: boolean;
+  reasonLabel?: string;
+  blockedEmployeeId?: string;
+  blockedDate?: string;
+} {
+  const { requesterId, requesterDate, targetEmployeeId, targetDate, absences, settings } = params;
+  const holidayMap = buildHolidayMapForDates([requesterDate, targetDate], settings.defaultState);
+
+  const reqBlock = getShiftDayBlockInfo(requesterDate, requesterId, absences, settings, holidayMap);
+  if (reqBlock.blocked) {
+    return {
+      blocked: true,
+      reasonLabel: reqBlock.label,
+      blockedEmployeeId: requesterId,
+      blockedDate: requesterDate,
+    };
+  }
+
+  const tgtBlock = getShiftDayBlockInfo(targetDate, targetEmployeeId, absences, settings, holidayMap);
+  if (tgtBlock.blocked) {
+    return {
+      blocked: true,
+      reasonLabel: tgtBlock.label,
+      blockedEmployeeId: targetEmployeeId,
+      blockedDate: targetDate,
+    };
+  }
+
+  return { blocked: false };
+}
+

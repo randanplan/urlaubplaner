@@ -126,6 +126,7 @@ export function AdminView({
   );
   const [notifyOnDecision, setNotifyOnDecision] = useState(settings.notifyOnDecision !== false);
   const [notifySubstitute, setNotifySubstitute] = useState(settings.notifySubstitute !== false);
+  const [notifyShiftSwap, setNotifyShiftSwap] = useState(settings.notifyShiftSwap !== false);
   const [savingMailPrefs, setSavingMailPrefs] = useState(false);
   const [sendingTestMail, setSendingTestMail] = useState(false);
   const [mailActionFeedback, setMailActionFeedback] = useState<{
@@ -1314,6 +1315,15 @@ export function AdminView({
             />
             Info-Mail an die eingetragene Vertretung bei Freigabe senden
           </label>
+          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={notifyShiftSwap}
+              onChange={(e) => setNotifyShiftSwap(e.target.checked)}
+              className="rounded border-slate-300 text-[#004B9B]"
+            />
+            Schichttausch-Anfragen (an Kollege), Zustimmungen (an Admins) &amp; Freigaben
+          </label>
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <button
@@ -1327,6 +1337,7 @@ export function AdminView({
                     notifyOnNewRequest,
                     notifyOnDecision,
                     notifySubstitute,
+                    notifyShiftSwap,
                   });
                   setMailActionFeedback({
                     type: 'ok',

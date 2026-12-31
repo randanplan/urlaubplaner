@@ -29,6 +29,7 @@ export const DEMO_SETTINGS: TeamSettings = {
   notifyOnNewRequest: true,
   notifyOnDecision: true,
   notifySubstitute: true,
+  notifyShiftSwap: true,
   updatedAt: '2026-12-01T08:00:00Z',
 };
 

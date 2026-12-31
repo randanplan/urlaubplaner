@@ -127,6 +127,7 @@ export interface TeamSettings {
   notifyOnNewRequest?: boolean;
   notifyOnDecision?: boolean;
   notifySubstitute?: boolean;
+  notifyShiftSwap?: boolean;
   updatedAt: string;
 }
 

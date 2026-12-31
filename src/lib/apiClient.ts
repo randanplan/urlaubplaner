@@ -111,15 +111,19 @@ function loadDemoStore(): DemoStore {
               swapRequests: Array.isArray(parsed.shifts!.swapRequests) ? parsed.shifts!.swapRequests : [],
             }
           : createInitialShiftDemoData();
+        const settings: TeamSettings = {
+          ...parsed.settings,
+          notifyShiftSwap: parsed.settings.notifyShiftSwap ?? true,
+        };
         const migrated: DemoStore = {
           teams,
           employees,
           absences: parsed.absences,
-          settings: parsed.settings,
+          settings,
           auditLogs,
           shifts,
         };
-        if (!hasTeams || !hasShifts) {
+        if (!hasTeams || !hasShifts || parsed.settings.notifyShiftSwap === undefined) {
           saveDemoStore(migrated);
         }
         return migrated;
@@ -1260,6 +1264,9 @@ export async function saveTeamSettings(
     };
     store.settings = updated;
     const diffs = diffSettingsChanges(before, updated);
+    if ((before.notifyShiftSwap ?? true) !== (updated.notifyShiftSwap ?? true)) {
+      diffs.push(`Mail bei Schichttausch: ${updated.notifyShiftSwap ? 'Aktiv' : 'Aus'}`);
+    }
     if (diffs.length > 0) {
       store.auditLogs = [
         {

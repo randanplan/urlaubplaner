@@ -29,6 +29,7 @@ function toSettings(row?: typeof teamSettings.$inferSelect): TeamSettings {
     notifyOnNewRequest: row.notifyOnNewRequest,
     notifyOnDecision: row.notifyOnDecision,
     notifySubstitute: row.notifySubstitute,
+    notifyShiftSwap: row.notifyShiftSwap,
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -154,6 +155,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         notifySubstitute: Boolean(
           body.notifySubstitute ?? beforeSettings.notifySubstitute ?? true,
         ),
+        notifyShiftSwap: Boolean(
+          body.notifyShiftSwap ?? beforeSettings.notifyShiftSwap ?? true,
+        ),
         updatedAt: new Date(),
       };
 
@@ -171,6 +175,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             notifyOnNewRequest: nextValues.notifyOnNewRequest,
             notifyOnDecision: nextValues.notifyOnDecision,
             notifySubstitute: nextValues.notifySubstitute,
+            notifyShiftSwap: nextValues.notifyShiftSwap,
             updatedAt: nextValues.updatedAt,
           },
         })
@@ -186,6 +191,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
       if ((beforeSettings.notifySubstitute ?? true) !== (afterSettings.notifySubstitute ?? true)) {
         diffs.push(`Mail an Vertretung: ${afterSettings.notifySubstitute ? 'Aktiv' : 'Aus'}`);
+      }
+      if ((beforeSettings.notifyShiftSwap ?? true) !== (afterSettings.notifyShiftSwap ?? true)) {
+        diffs.push(`Mail bei Schichttausch: ${afterSettings.notifyShiftSwap ? 'Aktiv' : 'Aus'}`);
       }
 
       if (diffs.length > 0) {
