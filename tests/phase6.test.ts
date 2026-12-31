@@ -151,3 +151,118 @@ describe('Phase 6 – Task 1: Schichttausch-Sperrprüfung & Formatierung', () =>
     expect(formatShiftLabelForEmail(customAssign, templateMap)).toBe('Teilzeit (IND) · 08:00–12:30 Uhr');
   });
 });
+
+import {
+  buildShiftSwapAdminApprovalEmail,
+  buildShiftSwapColleagueRequestEmail,
+  buildShiftSwapDecisionEmail,
+} from '../shared/mailTemplates.js';
+import { resolveSwapAdminEmails } from '../api/_lib/recipients.js';
+
+describe('Phase 6 – Task 2: Schichttausch-Mails & Admin-Empfängerlogik', () => {
+  it('builds colleague request email with German dates, shift labels and HTML escaping', () => {
+    const mail = buildShiftSwapColleagueRequestEmail({
+      requesterName: 'Markus <script>alert(1)</script>',
+      targetName: 'Lisa Hoffmann',
+      requesterDate: '2027-01-11',
+      targetDate: '2027-01-14',
+      requesterShiftLabel: 'Früh (F) · 07:00–15:30 Uhr',
+      targetShiftLabel: 'Spät (S) · 08:30–17:00 Uhr',
+      note: 'Arzttermin & Rücksprache',
+      appUrl: 'https://urlaubsplanner-two.vercel.app',
+    });
+
+    expect(mail.subject).toContain('Schichttausch-Anfrage');
+    expect(mail.html).toContain('11.01.2027');
+    expect(mail.html).toContain('14.01.2027');
+    expect(mail.html).toContain('Früh (F) · 07:00–15:30 Uhr');
+    expect(mail.html).toContain('Spät (S) · 08:30–17:00 Uhr');
+    expect(mail.html).not.toContain('<script>alert(1)</script>');
+    expect(mail.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
+    expect(mail.text).toContain('11.01.2027');
+    expect(mail.text).toContain('Arzttermin & Rücksprache');
+  });
+
+  it('builds admin approval email with colleague-approved badge and escaped HTML', () => {
+    const mail = buildShiftSwapAdminApprovalEmail({
+      requesterName: 'Markus Klein',
+      targetName: 'Lisa "L." Hoffmann',
+      requesterDate: '2027-01-11',
+      targetDate: '2027-01-11',
+      requesterShiftLabel: 'Früh (F) · 07:00–15:30 Uhr',
+      targetShiftLabel: 'Spät (S) · 08:30–17:00 Uhr',
+      note: '<img src=x onerror=alert(1)>',
+      appUrl: 'https://urlaubsplanner-two.vercel.app',
+    });
+
+    expect(mail.html).toContain('Kollege zugestimmt');
+    expect(mail.html).not.toContain('<img src=x onerror=alert(1)>');
+    expect(mail.html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+    expect(mail.text).toContain('Kollege zugestimmt');
+  });
+
+  it('builds decision emails showing old -> new shifts on own dates and colleague rejection wording', () => {
+    const approved = buildShiftSwapDecisionEmail({
+      approved: true,
+      decidedByName: 'Admin Chef',
+      decidedByRole: 'admin',
+      requesterName: 'Markus Klein',
+      targetName: 'Lisa Hoffmann',
+      requesterDate: '2027-01-11',
+      targetDate: '2027-01-14',
+      requesterOldShift: 'Früh (F) · 07:00–15:30 Uhr',
+      requesterNewShift: 'Spät (S) · 08:30–17:00 Uhr',
+      targetOldShift: 'Spät (S) · 08:30–17:00 Uhr',
+      targetNewShift: 'Früh (F) · 07:00–15:30 Uhr',
+      colleagueHadApproved: true,
+      adminNote: 'Passt <gut>',
+      appUrl: 'https://urlaubsplanner-two.vercel.app',
+    });
+
+    expect(approved.html).toContain('11.01.2027');
+    expect(approved.html).toContain('14.01.2027');
+    expect(approved.html).toContain('Früh (F) · 07:00–15:30 Uhr → Spät (S) · 08:30–17:00 Uhr');
+    expect(approved.html).toContain('Spät (S) · 08:30–17:00 Uhr → Früh (F) · 07:00–15:30 Uhr');
+    expect(approved.html).not.toContain('Passt <gut>');
+    expect(approved.html).toContain('Passt &lt;gut&gt;');
+    expect(approved.text).toContain('11.01.2027: Früh (F) · 07:00–15:30 Uhr → Spät (S) · 08:30–17:00 Uhr');
+    expect(approved.text).toContain('14.01.2027: Spät (S) · 08:30–17:00 Uhr → Früh (F) · 07:00–15:30 Uhr');
+
+    const rejectedByColleague = buildShiftSwapDecisionEmail({
+      approved: false,
+      decidedByName: 'Lisa Hoffmann',
+      decidedByRole: 'colleague',
+      requesterName: 'Markus Klein',
+      targetName: 'Lisa Hoffmann',
+      requesterDate: '2027-01-11',
+      targetDate: '2027-01-11',
+      requesterOldShift: 'Früh (F) · 07:00–15:30 Uhr',
+      requesterNewShift: 'Spät (S) · 08:30–17:00 Uhr',
+      targetOldShift: 'Spät (S) · 08:30–17:00 Uhr',
+      targetNewShift: 'Früh (F) · 07:00–15:30 Uhr',
+      appUrl: 'https://urlaubsplanner-two.vercel.app',
+    });
+
+    expect(rejectedByColleague.subject).toContain('abgelehnt');
+    expect(rejectedByColleague.text).toContain('Lisa Hoffmann');
+  });
+
+  it('resolves swap admin emails per team with fallback and deduplication, ignoring inactive admins', () => {
+    const emps = [
+      { isActive: true, role: 'admin' as const, teamId: 'team-a', email: 'admin-a@dachser.de' },
+      { isActive: true, role: 'admin' as const, teamId: 'team-c', email: 'admin-c@dachser.de' },
+      { isActive: false, role: 'admin' as const, teamId: 'team-b', email: 'inactive@dachser.de' },
+      { isActive: true, role: 'employee' as const, teamId: 'team-b', email: 'emp-b@dachser.de' },
+    ];
+
+    // Same team with local admin -> only that admin
+    expect(resolveSwapAdminEmails(emps, ['team-a', 'team-a'])).toEqual(['admin-a@dachser.de']);
+
+    // Cross-team: team-a has local admin, team-b has NONE -> fallback to all active admins, deduplicated
+    expect(resolveSwapAdminEmails(emps, ['team-a', 'team-b']).sort()).toEqual([
+      'admin-a@dachser.de',
+      'admin-c@dachser.de',
+    ]);
+  });
+});
+

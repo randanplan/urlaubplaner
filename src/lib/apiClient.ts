@@ -24,6 +24,7 @@ import {
   generateRotationAssignments,
   getIsoWeekMonday,
   getShiftDayBlockInfo,
+  validateShiftSwapBlock,
 } from '../../shared/shifts';
 import {
   ABSENCE_TYPE_META,
@@ -1679,6 +1680,19 @@ export async function createShiftSwapRequest(
     if (!reqAssign || !tgtAssign) {
       throw new Error('Für beide ausgewählten Tage muss jeweils eine geplante Schicht vorhanden sein.');
     }
+    const blockCheck = validateShiftSwapBlock({
+      requesterId: currentUser.id,
+      requesterDate: input.requesterDate,
+      targetEmployeeId: input.targetEmployeeId,
+      targetDate: input.targetDate,
+      absences: store.absences,
+      settings: store.settings,
+    });
+    if (blockCheck.blocked) {
+      throw new Error(
+        `Tausch blockiert wegen Urlaub/Krankheit/Feiertag (${blockCheck.reasonLabel ?? 'Sperrtag'}).`,
+      );
+    }
     const nowIso = new Date().toISOString();
     const created: ShiftSwapRequest = {
       id: `swap-${crypto.randomUUID().slice(0, 8)}`,
@@ -1765,10 +1779,18 @@ export async function respondShiftSwapRequest(
       if (!reqAssign || !tgtAssign) {
         throw new Error('Eine der beiden geplanten Schichten existiert nicht mehr.');
       }
-      const reqBlock = getShiftDayBlockInfo(swap.targetDate, swap.requesterId, store.absences, store.settings);
-      const tgtBlock = getShiftDayBlockInfo(swap.requesterDate, swap.targetEmployeeId, store.absences, store.settings);
-      if (reqBlock.blocked || tgtBlock.blocked) {
-        throw new Error(`Tausch blockiert wegen Urlaub/Krankheit/Feiertag (${reqBlock.label ?? tgtBlock.label}).`);
+      const blockCheck = validateShiftSwapBlock({
+        requesterId: swap.requesterId,
+        requesterDate: swap.requesterDate,
+        targetEmployeeId: swap.targetEmployeeId,
+        targetDate: swap.targetDate,
+        absences: store.absences,
+        settings: store.settings,
+      });
+      if (blockCheck.blocked) {
+        throw new Error(
+          `Tausch blockiert wegen Urlaub/Krankheit/Feiertag (${blockCheck.reasonLabel ?? 'Sperrtag'}).`,
+        );
       }
 
       const reqSnap = {

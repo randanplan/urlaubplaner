@@ -326,3 +326,186 @@ export function buildTestEmail(params: {
 
   return { subject, html, text };
 }
+
+export function buildShiftSwapColleagueRequestEmail(params: {
+  requesterName: string;
+  targetName: string;
+  requesterDate: string;
+  targetDate: string;
+  requesterShiftLabel: string;
+  targetShiftLabel: string;
+  note?: string | null;
+  appUrl: string;
+}): RenderedEmail {
+  const reqDateDe = fmtDate(params.requesterDate);
+  const tgtDateDe = fmtDate(params.targetDate);
+  const subject = `Schichttausch-Anfrage von ${params.requesterName} (${reqDateDe}${params.requesterDate !== params.targetDate ? ` / ${tgtDateDe}` : ''})`;
+
+  const rowsHtml = [
+    ['Anfrage von', params.requesterName],
+    [`Schicht ${params.requesterName} (${reqDateDe})`, params.requesterShiftLabel],
+    [`Deine Schicht (${tgtDateDe})`, params.targetShiftLabel],
+    ...(params.note ? [['Notiz', params.note]] : []),
+  ]
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:6px 12px 6px 0;font-size:13px;color:#64748B;white-space:nowrap;">${escapeHtml(k)}:</td><td style="padding:6px 0;font-size:13px;font-weight:600;color:#222222;">${escapeHtml(v)}</td></tr>`,
+    )
+    .join('');
+
+  const html = wrapDachserHtmlLayout(
+    'Schichttausch-Anfrage',
+    'Antwort erforderlich · Bitte zustimmen oder ablehnen',
+    '#FFFBEB',
+    '#7A5400',
+    `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">Hallo ${escapeHtml(params.targetName)}, <strong>${escapeHtml(params.requesterName)}</strong> möchte eine Schicht mit dir tauschen:</p>
+     <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">${rowsHtml}</table>
+     <p style="margin:14px 0 0;font-size:12px;color:#475569;">Nach deiner Zustimmung geht die Anfrage zur finalen 1-Klick-Freigabe an den Admin.</p>`,
+    params.appUrl,
+  );
+
+  const text = [
+    `Hallo ${params.targetName},`,
+    ``,
+    `${params.requesterName} hat eine Schichttausch-Anfrage gestellt:`,
+    `${params.requesterName} (${reqDateDe}): ${params.requesterShiftLabel}`,
+    `Deine Schicht (${tgtDateDe}): ${params.targetShiftLabel}`,
+    ...(params.note ? [`Notiz: ${params.note}`] : []),
+    ``,
+    `Im Urlaubsplanner antworten: ${params.appUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildShiftSwapAdminApprovalEmail(params: {
+  requesterName: string;
+  targetName: string;
+  requesterDate: string;
+  targetDate: string;
+  requesterShiftLabel: string;
+  targetShiftLabel: string;
+  note?: string | null;
+  appUrl: string;
+}): RenderedEmail {
+  const reqDateDe = fmtDate(params.requesterDate);
+  const tgtDateDe = fmtDate(params.targetDate);
+  const subject = `Schichttausch zur Freigabe: ${params.requesterName} ↔ ${params.targetName} (${reqDateDe})`;
+
+  const rowsHtml = [
+    [`${params.requesterName} (${reqDateDe})`, params.requesterShiftLabel],
+    [`${params.targetName} (${tgtDateDe})`, params.targetShiftLabel],
+    ...(params.note ? [['Notiz', params.note]] : []),
+  ]
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:6px 12px 6px 0;font-size:13px;color:#64748B;white-space:nowrap;">${escapeHtml(k)}:</td><td style="padding:6px 0;font-size:13px;font-weight:600;color:#222222;">${escapeHtml(v)}</td></tr>`,
+    )
+    .join('');
+
+  const html = wrapDachserHtmlLayout(
+    'Schichttausch zur Freigabe',
+    'Kollege zugestimmt · Freigabe erforderlich',
+    '#EEF4FB',
+    '#003B7A',
+    `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;"><strong>${escapeHtml(params.targetName)}</strong> hat dem Schichttausch mit <strong>${escapeHtml(params.requesterName)}</strong> zugestimmt. Der Tausch wartet jetzt auf deine Freigabe:</p>
+     <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">${rowsHtml}</table>`,
+    params.appUrl,
+  );
+
+  const text = [
+    `Schichttausch zur Freigabe (Kollege zugestimmt):`,
+    `${params.requesterName} (${reqDateDe}): ${params.requesterShiftLabel}`,
+    `${params.targetName} (${tgtDateDe}): ${params.targetShiftLabel}`,
+    ...(params.note ? [`Notiz: ${params.note}`] : []),
+    ``,
+    `Im Urlaubsplanner freigeben: ${params.appUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+
+export function buildShiftSwapDecisionEmail(params: {
+  approved: boolean;
+  decidedByName: string;
+  decidedByRole: 'admin' | 'colleague';
+  requesterName: string;
+  targetName: string;
+  requesterDate: string;
+  targetDate: string;
+  requesterOldShift: string;
+  requesterNewShift: string;
+  targetOldShift: string;
+  targetNewShift: string;
+  colleagueHadApproved?: boolean;
+  adminNote?: string | null;
+  appUrl: string;
+}): RenderedEmail {
+  const reqDateDe = fmtDate(params.requesterDate);
+  const tgtDateDe = fmtDate(params.targetDate);
+  const statusWord = params.approved ? 'freigegeben' : 'abgelehnt';
+  const subject = `Schichttausch ${statusWord}: ${params.requesterName} ↔ ${params.targetName} (${reqDateDe})`;
+
+  const reqChangeText = params.approved
+    ? `${params.requesterOldShift} → ${params.requesterNewShift}`
+    : params.requesterOldShift;
+  const tgtChangeText = params.approved
+    ? `${params.targetOldShift} → ${params.targetNewShift}`
+    : params.targetOldShift;
+
+  const badgeLabel = params.approved
+    ? params.colleagueHadApproved
+      ? 'Genehmigt & getauscht'
+      : 'Direkt durch Admin freigegeben'
+    : params.decidedByRole === 'colleague'
+      ? 'Vom Kollegen abgelehnt'
+      : 'Vom Admin abgelehnt';
+
+  const rowsHtml = [
+    [
+      `${params.requesterName} am ${reqDateDe}`,
+      reqChangeText,
+    ],
+    [
+      `${params.targetName} am ${tgtDateDe}`,
+      tgtChangeText,
+    ],
+    ['Entschieden durch', params.decidedByName],
+    ...(params.adminNote ? [['Hinweis / Begründung', params.adminNote]] : []),
+  ]
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:6px 12px 6px 0;font-size:13px;color:#64748B;white-space:nowrap;">${escapeHtml(k)}:</td><td style="padding:6px 0;font-size:13px;font-weight:600;color:#222222;">${escapeHtml(v)}</td></tr>`,
+    )
+    .join('');
+
+  const introText = params.approved
+    ? `Der Schichttausch zwischen <strong>${escapeHtml(params.requesterName)}</strong> und <strong>${escapeHtml(params.targetName)}</strong> wurde freigegeben und im Schichtplan aktualisiert:`
+    : params.decidedByRole === 'colleague'
+      ? `<strong>${escapeHtml(params.decidedByName)}</strong> hat die Schichttausch-Anfrage abgelehnt:`
+      : `Der Schichttausch zwischen <strong>${escapeHtml(params.requesterName)}</strong> und <strong>${escapeHtml(params.targetName)}</strong> wurde von <strong>${escapeHtml(params.decidedByName)}</strong> abgelehnt:`;
+
+  const html = wrapDachserHtmlLayout(
+    `Schichttausch ${statusWord}`,
+    badgeLabel,
+    params.approved ? '#ECFDF5' : '#FEF2F2',
+    params.approved ? '#047857' : '#B91C1C',
+    `<p style="margin:0 0 14px;font-size:14px;line-height:1.5;">${introText}</p>
+     <table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;">${rowsHtml}</table>`,
+    params.appUrl,
+  );
+
+  const text = [
+    `Schichttausch ${statusWord} (${badgeLabel})`,
+    ``,
+    `${params.requesterName} am ${reqDateDe}: ${reqChangeText}`,
+    `${params.targetName} am ${tgtDateDe}: ${tgtChangeText}`,
+    `Entschieden durch: ${params.decidedByName}`,
+    ...(params.adminNote ? [`Hinweis: ${params.adminNote}`] : []),
+    ``,
+    `Im Urlaubsplanner öffnen: ${params.appUrl}`,
+  ].join('\n');
+
+  return { subject, html, text };
+}
+

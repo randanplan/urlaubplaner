@@ -1,17 +1,25 @@
 import crypto from 'node:crypto';
 import type { VercelRequest, VercelResponse } from '@vercel/node';
 import { and, desc, eq, or } from 'drizzle-orm';
-import { getShiftDayBlockInfo } from '../shared/shifts.js';
-import type { Absence, ShiftSwapRequest, TeamSettings } from '../shared/types.js';
+import {
+  buildShiftSwapAdminApprovalEmail,
+  buildShiftSwapColleagueRequestEmail,
+  buildShiftSwapDecisionEmail,
+} from '../shared/mailTemplates.js';
+import { formatShiftLabelForEmail, validateShiftSwapBlock } from '../shared/shifts.js';
+import type { Absence, ShiftSwapRequest, ShiftTemplate, TeamSettings } from '../shared/types.js';
 import { getSessionUser, parseJsonBody } from './_lib/auth.js';
 import { ensureDatabaseInitialized } from './_lib/bootstrap.js';
 import { getDb, isDatabaseConfigured } from './_lib/db.js';
+import { getPublicAppUrl, sendNotificationEmail } from './_lib/mailer.js';
+import { resolveSwapAdminEmails } from './_lib/recipients.js';
 import {
   absences,
   auditLogs,
   employees,
   shiftAssignments,
   shiftSwapRequests,
+  shiftTemplates,
   teamSettings,
 } from './_lib/schema.js';
 import { DEMO_SHIFT_SWAP_REQUESTS } from './_lib/seedData.js';
@@ -53,9 +61,34 @@ function toAbsence(row: typeof absences.$inferSelect): Absence {
   };
 }
 
-async function getSettingsRow(db: ReturnType<typeof getDb>): Promise<Pick<TeamSettings, 'defaultState'>> {
+function toTemplateMap(rows: Array<typeof shiftTemplates.$inferSelect>): Map<string, ShiftTemplate> {
+  return new Map(
+    rows.map((r) => [
+      r.id,
+      {
+        id: r.id,
+        name: r.name,
+        shortCode: r.shortCode,
+        startTime: r.startTime,
+        endTime: r.endTime,
+        breakMinutes: r.breakMinutes,
+        color: r.color,
+        isBackoffice: r.isBackoffice,
+        sortOrder: r.sortOrder,
+        isActive: r.isActive,
+      },
+    ]),
+  );
+}
+
+async function getSettingsRow(
+  db: ReturnType<typeof getDb>,
+): Promise<Pick<TeamSettings, 'defaultState' | 'notifyShiftSwap'>> {
   const [row] = await db.select().from(teamSettings).where(eq(teamSettings.id, 'default')).limit(1);
-  return { defaultState: row?.defaultState ?? 'DE-RP' };
+  return {
+    defaultState: row?.defaultState ?? 'DE-RP',
+    notifyShiftSwap: row?.notifyShiftSwap ?? true,
+  };
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
@@ -116,27 +149,52 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         return res.status(400).json({ error: 'Gültiges Datum (YYYY-MM-DD) für beide Schichten erforderlich.' });
       }
 
-      const [reqAssign] = await db
-        .select()
-        .from(shiftAssignments)
-        .where(and(eq(shiftAssignments.employeeId, session.sub), eq(shiftAssignments.date, requesterDate)))
-        .limit(1);
+      const [reqAssignRows, tgtAssignRows, absRows, settings, tplRows, targetEmpRows] =
+        await Promise.all([
+          db
+            .select()
+            .from(shiftAssignments)
+            .where(and(eq(shiftAssignments.employeeId, session.sub), eq(shiftAssignments.date, requesterDate)))
+            .limit(1),
+          db
+            .select()
+            .from(shiftAssignments)
+            .where(and(eq(shiftAssignments.employeeId, targetEmployeeId), eq(shiftAssignments.date, targetDate)))
+            .limit(1),
+          db
+            .select()
+            .from(absences)
+            .where(or(eq(absences.employeeId, session.sub), eq(absences.employeeId, targetEmployeeId))),
+          getSettingsRow(db),
+          db.select().from(shiftTemplates),
+          db.select().from(employees).where(eq(employees.id, targetEmployeeId)).limit(1),
+        ]);
 
-      const [tgtAssign] = await db
-        .select()
-        .from(shiftAssignments)
-        .where(and(eq(shiftAssignments.employeeId, targetEmployeeId), eq(shiftAssignments.date, targetDate)))
-        .limit(1);
-
+      const reqAssign = reqAssignRows[0];
+      const tgtAssign = tgtAssignRows[0];
       if (!reqAssign || !tgtAssign) {
         return res.status(400).json({
           error: 'Für beide ausgewählten Tage muss jeweils eine geplante Schicht vorhanden sein.',
         });
       }
 
-      const [targetEmp] = await db.select().from(employees).where(eq(employees.id, targetEmployeeId)).limit(1);
+      const targetEmp = targetEmpRows[0];
       if (!targetEmp) {
         return res.status(404).json({ error: 'Tauschpartner nicht gefunden.' });
+      }
+
+      const blockCheck = validateShiftSwapBlock({
+        requesterId: session.sub,
+        requesterDate,
+        targetEmployeeId,
+        targetDate,
+        absences: absRows.map(toAbsence),
+        settings,
+      });
+      if (blockCheck.blocked) {
+        return res.status(409).json({
+          error: `Tausch blockiert wegen Urlaub/Krankheit/Feiertag (${blockCheck.reasonLabel ?? 'Sperrtag'}).`,
+        });
       }
 
       const now = new Date();
@@ -172,6 +230,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         details: [],
         note,
       });
+
+      if (settings.notifyShiftSwap !== false && targetEmp.email) {
+        try {
+          const tplMap = toTemplateMap(tplRows);
+          const mail = buildShiftSwapColleagueRequestEmail({
+            requesterName: session.name,
+            targetName: targetEmp.name,
+            requesterDate,
+            targetDate,
+            requesterShiftLabel: formatShiftLabelForEmail(reqAssign, tplMap),
+            targetShiftLabel: formatShiftLabelForEmail(tgtAssign, tplMap),
+            note,
+            appUrl: getPublicAppUrl(),
+          });
+          await sendNotificationEmail({ to: targetEmp.email, ...mail });
+        } catch (mailErr) {
+          console.error('[api/shift-swaps] colleague request mail error:', mailErr);
+        }
+      }
 
       return res.status(201).json({ swapRequest: toSwap(created) });
     }
@@ -227,6 +304,78 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           })
           .where(eq(shiftSwapRequests.id, id))
           .returning();
+
+        try {
+          const settings = await getSettingsRow(db);
+          if (settings.notifyShiftSwap !== false) {
+            const [allEmps, reqAssignRows, tgtAssignRows, tplRows] = await Promise.all([
+              db.select().from(employees),
+              db
+                .select()
+                .from(shiftAssignments)
+                .where(
+                  and(
+                    eq(shiftAssignments.employeeId, swap.requesterId),
+                    eq(shiftAssignments.date, swap.requesterDate),
+                  ),
+                )
+                .limit(1),
+              db
+                .select()
+                .from(shiftAssignments)
+                .where(
+                  and(
+                    eq(shiftAssignments.employeeId, swap.targetEmployeeId),
+                    eq(shiftAssignments.date, swap.targetDate),
+                  ),
+                )
+                .limit(1),
+              db.select().from(shiftTemplates),
+            ]);
+
+            const reqEmp = allEmps.find((e) => e.id === swap.requesterId);
+            const tgtEmp = allEmps.find((e) => e.id === swap.targetEmployeeId);
+            const tplMap = toTemplateMap(tplRows);
+            const reqLabel = reqAssignRows[0] ? formatShiftLabelForEmail(reqAssignRows[0], tplMap) : '–';
+            const tgtLabel = tgtAssignRows[0] ? formatShiftLabelForEmail(tgtAssignRows[0], tplMap) : '–';
+
+            if (action === 'colleague_approve') {
+              const adminEmails = resolveSwapAdminEmails(allEmps, [reqEmp?.teamId, tgtEmp?.teamId]);
+              if (adminEmails.length > 0) {
+                const mail = buildShiftSwapAdminApprovalEmail({
+                  requesterName: reqEmp?.name ?? 'Mitarbeiter',
+                  targetName: tgtEmp?.name ?? session.name,
+                  requesterDate: swap.requesterDate,
+                  targetDate: swap.targetDate,
+                  requesterShiftLabel: reqLabel,
+                  targetShiftLabel: tgtLabel,
+                  note: swap.note,
+                  appUrl: getPublicAppUrl(),
+                });
+                await sendNotificationEmail({ to: adminEmails, ...mail });
+              }
+            } else if (reqEmp?.email) {
+              const mail = buildShiftSwapDecisionEmail({
+                approved: false,
+                decidedByName: tgtEmp?.name ?? session.name,
+                decidedByRole: 'colleague',
+                requesterName: reqEmp.name,
+                targetName: tgtEmp?.name ?? session.name,
+                requesterDate: swap.requesterDate,
+                targetDate: swap.targetDate,
+                requesterOldShift: reqLabel,
+                requesterNewShift: tgtLabel,
+                targetOldShift: tgtLabel,
+                targetNewShift: reqLabel,
+                appUrl: getPublicAppUrl(),
+              });
+              await sendNotificationEmail({ to: reqEmp.email, ...mail });
+            }
+          }
+        } catch (mailErr) {
+          console.error('[api/shift-swaps] colleague response mail error:', mailErr);
+        }
+
         return res.status(200).json({ swapRequest: toSwap(updated) });
       }
 
@@ -259,11 +408,67 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             note: adminNote,
           });
 
+          try {
+            const settings = await getSettingsRow(db);
+            if (settings.notifyShiftSwap !== false) {
+              const [allEmps, reqAssignRows, tgtAssignRows, tplRows] = await Promise.all([
+                db.select().from(employees),
+                db
+                  .select()
+                  .from(shiftAssignments)
+                  .where(
+                    and(
+                      eq(shiftAssignments.employeeId, swap.requesterId),
+                      eq(shiftAssignments.date, swap.requesterDate),
+                    ),
+                  )
+                  .limit(1),
+                db
+                  .select()
+                  .from(shiftAssignments)
+                  .where(
+                    and(
+                      eq(shiftAssignments.employeeId, swap.targetEmployeeId),
+                      eq(shiftAssignments.date, swap.targetDate),
+                    ),
+                  )
+                  .limit(1),
+                db.select().from(shiftTemplates),
+              ]);
+              const reqEmp = allEmps.find((e) => e.id === swap.requesterId);
+              const tgtEmp = allEmps.find((e) => e.id === swap.targetEmployeeId);
+              const recipients = [...new Set([reqEmp?.email, tgtEmp?.email].filter((e): e is string => Boolean(e)))];
+              if (recipients.length > 0) {
+                const tplMap = toTemplateMap(tplRows);
+                const reqLabel = reqAssignRows[0] ? formatShiftLabelForEmail(reqAssignRows[0], tplMap) : '–';
+                const tgtLabel = tgtAssignRows[0] ? formatShiftLabelForEmail(tgtAssignRows[0], tplMap) : '–';
+                const mail = buildShiftSwapDecisionEmail({
+                  approved: false,
+                  decidedByName: session.name,
+                  decidedByRole: 'admin',
+                  requesterName: reqEmp?.name ?? 'Mitarbeiter',
+                  targetName: tgtEmp?.name ?? 'Kollege',
+                  requesterDate: swap.requesterDate,
+                  targetDate: swap.targetDate,
+                  requesterOldShift: reqLabel,
+                  requesterNewShift: tgtLabel,
+                  targetOldShift: tgtLabel,
+                  targetNewShift: reqLabel,
+                  adminNote,
+                  appUrl: getPublicAppUrl(),
+                });
+                await sendNotificationEmail({ to: recipients, ...mail });
+              }
+            }
+          } catch (mailErr) {
+            console.error('[api/shift-swaps] admin reject mail error:', mailErr);
+          }
+
           return res.status(200).json({ swapRequest: toSwap(updated) });
         }
 
-        // admin_approve: verify both assignments & hard blocks before swapping
-        const [reqAssignRows, tgtAssignRows, absRows, settings] = await Promise.all([
+        // admin_approve: verify both assignments & hard blocks on each employee's OWN date before swapping
+        const [reqAssignRows, tgtAssignRows, absRows, settings, tplRows] = await Promise.all([
           db
             .select()
             .from(shiftAssignments)
@@ -281,6 +486,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
             .from(absences)
             .where(or(eq(absences.employeeId, swap.requesterId), eq(absences.employeeId, swap.targetEmployeeId))),
           getSettingsRow(db),
+          db.select().from(shiftTemplates),
         ]);
 
         const reqAssign = reqAssignRows[0];
@@ -291,16 +497,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           });
         }
 
-        const allAbs = absRows.map(toAbsence);
-        const reqBlock = getShiftDayBlockInfo(swap.targetDate, swap.requesterId, allAbs, settings);
-        const tgtBlock = getShiftDayBlockInfo(swap.requesterDate, swap.targetEmployeeId, allAbs, settings);
-        if (reqBlock.blocked || tgtBlock.blocked) {
+        const blockCheck = validateShiftSwapBlock({
+          requesterId: swap.requesterId,
+          requesterDate: swap.requesterDate,
+          targetEmployeeId: swap.targetEmployeeId,
+          targetDate: swap.targetDate,
+          absences: absRows.map(toAbsence),
+          settings,
+        });
+        if (blockCheck.blocked) {
           return res.status(409).json({
-            error: `Tausch blockiert wegen Urlaub/Krankheit/Feiertag (${reqBlock.label ?? tgtBlock.label}).`,
+            error: `Tausch blockiert wegen Urlaub/Krankheit/Feiertag (${blockCheck.reasonLabel ?? 'Sperrtag'}).`,
           });
         }
 
-        // Swap shift definitions (template/custom fields) between the two assignments
+        const tplMap = toTemplateMap(tplRows);
+        const requesterOldShift = formatShiftLabelForEmail(reqAssign, tplMap);
+        const targetOldShift = formatShiftLabelForEmail(tgtAssign, tplMap);
+
+        // Swap shift definitions (template/custom fields) while each employee stays on their own date
         const reqSnapshot = {
           templateId: reqAssign.templateId,
           customLabel: reqAssign.customLabel,
@@ -353,6 +568,39 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
           note: adminNote,
         });
 
+        if (settings.notifyShiftSwap !== false) {
+          try {
+            const [reqEmpRows, tgtEmpRows] = await Promise.all([
+              db.select().from(employees).where(eq(employees.id, swap.requesterId)).limit(1),
+              db.select().from(employees).where(eq(employees.id, swap.targetEmployeeId)).limit(1),
+            ]);
+            const reqEmp = reqEmpRows[0];
+            const tgtEmp = tgtEmpRows[0];
+            const recipients = [...new Set([reqEmp?.email, tgtEmp?.email].filter((e): e is string => Boolean(e)))];
+            if (recipients.length > 0) {
+              const mail = buildShiftSwapDecisionEmail({
+                approved: true,
+                decidedByName: session.name,
+                decidedByRole: 'admin',
+                requesterName: reqEmp?.name ?? 'Mitarbeiter',
+                targetName: tgtEmp?.name ?? 'Kollege',
+                requesterDate: swap.requesterDate,
+                targetDate: swap.targetDate,
+                requesterOldShift,
+                requesterNewShift: targetOldShift,
+                targetOldShift,
+                targetNewShift: requesterOldShift,
+                colleagueHadApproved: swap.status === 'colleague_approved',
+                adminNote,
+                appUrl: getPublicAppUrl(),
+              });
+              await sendNotificationEmail({ to: recipients, ...mail });
+            }
+          } catch (mailErr) {
+            console.error('[api/shift-swaps] admin approve mail error:', mailErr);
+          }
+        }
+
         return res.status(200).json({ swapRequest: toSwap(updated) });
       }
 
@@ -365,3 +613,4 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     return res.status(500).json({ error: 'Interner Fehler bei der Schichttausch-Verarbeitung.' });
   }
 }
+
