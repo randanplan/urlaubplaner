@@ -2,16 +2,19 @@ import { Fragment, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeftRight,
+  CalendarPlus,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  FileSpreadsheet,
   Printer,
   RefreshCw,
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
+import { buildShiftPlanMatrixCsv } from '../../shared/csvExport';
 import { enumerateDateRange, getIsoWeekday } from '../../shared/holidays';
 import {
   CUSTOM_SHIFT_COLOR,
@@ -30,7 +33,7 @@ import type {
   Team,
   TeamSettings,
 } from '../../shared/types';
-import type { UpsertShiftAssignmentInput } from '../lib/apiClient';
+import type { AppMode, UpsertShiftAssignmentInput } from '../lib/apiClient';
 import {
   ABSENCE_BADGE_STYLES,
   MONTH_NAMES_DE,
@@ -39,9 +42,11 @@ import {
   getTodayIsoLocal,
   hexToRgba,
 } from '../lib/format';
+import { CalendarExportModal } from './CalendarExportModal';
 import { ShiftCellModal } from './ShiftCellModal';
 
 interface ShiftPlanViewProps {
+  mode: AppMode;
   employees: Employee[];
   teams: Team[];
   absences: Absence[];
@@ -69,6 +74,7 @@ function getMonthDates(year: number, monthIndex: number): string[] {
 }
 
 export function ShiftPlanView({
+  mode,
   employees,
   teams,
   absences,
@@ -94,6 +100,7 @@ export function ShiftPlanView({
   const [printMode, setPrintMode] = useState<boolean>(false);
   const [preserveManual, setPreserveManual] = useState<boolean>(true);
   const [rollingOut, setRollingOut] = useState<boolean>(false);
+  const [showIcsModal, setShowIcsModal] = useState<boolean>(false);
   const [selectedCell, setSelectedCell] = useState<{
     employee: Employee;
     date: string;
@@ -232,6 +239,32 @@ export function ShiftPlanView({
     } else {
       setPrintMode(false);
     }
+  };
+
+  const handleDownloadMatrixCsv = () => {
+    const csv = buildShiftPlanMatrixCsv({
+      dates: visibleDates,
+      employees: displayedEmployees,
+      groups: shifts.groups,
+      assignments: shifts.assignments,
+      templates: shifts.templates,
+      absences,
+      settings: { defaultState: settings.defaultState },
+      teams,
+    });
+    const periodLabel =
+      selectedKw === 'all'
+        ? String(monthIndex + 1).padStart(2, '0')
+        : `kw${String(selectedKw).padStart(2, '0')}`;
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `schichtplan-${year}-${periodLabel}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const showMatrixRows = footerExpanded || printMode;
@@ -558,6 +591,26 @@ export function ShiftPlanView({
             >
               <Printer className="h-3.5 w-3.5" />
               Druckansicht
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadMatrixCsv}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DDE3EC] bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              title="Sichtbaren Zeitraum als Excel-/CSV-Matrix exportieren"
+            >
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              Excel-Export
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowIcsModal(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#DDE3EC] bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              title="Schichten im Kalender-Abo (Outlook, Google, Apple) einbinden"
+            >
+              <CalendarPlus className="h-3.5 w-3.5" />
+              ICS-Abo
             </button>
           </div>
         </div>
@@ -929,6 +982,24 @@ export function ShiftPlanView({
           onSave={onSaveAssignment}
           onDelete={onDeleteAssignment}
           onRequestSwap={(swapDate) => onOpenSwapModal(swapDate)}
+        />
+      )}
+
+      {showIcsModal && (
+        <CalendarExportModal
+          mode={mode}
+          currentUserId={currentUser.id}
+          teams={teams}
+          employees={employees}
+          absences={absences}
+          settings={settings}
+          shifts={shifts}
+          initialYear={year}
+          initialTeamId={selectedTeamId}
+          initialScope="employee"
+          initialIncludeShifts={true}
+          initialSection="ics"
+          onClose={() => setShowIcsModal(false)}
         />
       )}
     </div>

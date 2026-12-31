@@ -1,10 +1,20 @@
-import { calculateAbsenceDays, calculateVacationBalance } from './holidays.js';
+import { calculateAbsenceDays, calculateVacationBalance, getIsoWeekday } from './holidays.js';
+import {
+  aggregateShiftCountsByDay,
+  buildHolidayMapForDates,
+  getIsoWeekNumber,
+  partitionEmployeesForShiftPlan,
+  resolveEffectiveShift,
+} from './shifts.js';
 import {
   ABSENCE_TYPE_META,
   type Absence,
   type AbsenceStatus,
   type Employee,
   type IsoWeekday,
+  type ShiftAssignment,
+  type ShiftGroup,
+  type ShiftTemplate,
   type Team,
   type TeamSettings,
 } from './types.js';
@@ -220,6 +230,199 @@ export function buildAbsencesCsv(
       sub?.name ?? '',
       abs.note ?? '',
       abs.adminNote ?? '',
+    ];
+  });
+
+  return toCsvDocument(headers, rows);
+}
+
+function formatShiftDateHeader(isoDate: string): string {
+  const [, month, day] = isoDate.split('-');
+  return `${WEEKDAY_SHORT[getIsoWeekday(isoDate)]} ${day}.${month}.`;
+}
+
+/**
+ * Builds the Schichtplan matrix (employees x dates) incl. a staffing footer per template.
+ * Backoffice employees (fixed groups) come first, followed by standard-shift employees.
+ */
+export function buildShiftPlanMatrixCsv(params: {
+  dates: string[];
+  employees: Employee[];
+  groups: ShiftGroup[];
+  assignments: ShiftAssignment[];
+  templates: ShiftTemplate[];
+  absences: Absence[];
+  settings: Pick<TeamSettings, 'defaultState'>;
+  teams: Team[];
+}): string {
+  const { dates, employees, groups, assignments, templates, absences, settings, teams } = params;
+  const { backofficeEmployees, standardEmployees, employeeGroupMap } =
+    partitionEmployeesForShiftPlan(employees, groups);
+  const templateMap = new Map(templates.map((t) => [t.id, t]));
+  const teamNameById = new Map(teams.map((t) => [t.id, t.name]));
+  const holidayMap = buildHolidayMapForDates(dates, settings.defaultState);
+  const assignmentLookup = new Map<string, ShiftAssignment>();
+  for (const a of assignments) {
+    assignmentLookup.set(`${a.employeeId}::${a.date}`, a);
+  }
+
+  const headers = [
+    'Bereich',
+    'Mitarbeiter',
+    'Team',
+    'Gruppe',
+    ...dates.map(formatShiftDateHeader),
+    'Aktive Schichten',
+    'Netto-Stunden',
+  ];
+
+  const buildRow = (employee: Employee, area: string): Array<string | number> => {
+    let activeCount = 0;
+    let netMinutes = 0;
+    const cells = dates.map((date) => {
+      const assignment = assignmentLookup.get(`${employee.id}::${date}`) ?? null;
+      const eff = resolveEffectiveShift(
+        date,
+        employee.id,
+        assignment,
+        templateMap,
+        absences,
+        settings,
+        holidayMap,
+      );
+      if (eff.blockInfo.reason === 'holiday') return 'Feiertag';
+      if (eff.status === 'overridden_by_absence') {
+        return `${eff.blockInfo.label ?? 'Abwesend'} (geplant: ${eff.shortCode})`;
+      }
+      if (eff.status === 'active') {
+        activeCount += 1;
+        netMinutes += eff.netMinutes;
+        return `${eff.shortCode} (${eff.startTime}-${eff.endTime})${eff.blockInfo.isRemote ? ' [HO]' : ''}`;
+      }
+      return '';
+    });
+    return [
+      area,
+      employee.name,
+      (employee.teamId && teamNameById.get(employee.teamId)) || '',
+      employeeGroupMap.get(employee.id)?.name ?? '',
+      ...cells,
+      activeCount,
+      formatNumberDeCsv(netMinutes / 60),
+    ];
+  };
+
+  const rows: Array<Array<string | number>> = [
+    ...backofficeEmployees.map((e) => buildRow(e, 'Backoffice')),
+    ...standardEmployees.map((e) => buildRow(e, 'Standard')),
+  ];
+
+  const { matrixTemplates, summariesByDate } = aggregateShiftCountsByDay(
+    dates,
+    employees,
+    assignments,
+    templates,
+    absences,
+    settings,
+  );
+  rows.push(headers.map(() => ''));
+  for (const tpl of matrixTemplates) {
+    const counts = dates.map((date) => {
+      const entry = summariesByDate
+        .get(date)
+        ?.countsByTemplate.find((c) => c.templateId === tpl.templateId);
+      if (!entry) return 0;
+      return entry.isWarningZero ? '0 (!)' : entry.activeCount;
+    });
+    rows.push([tpl.shortCode, tpl.name, '', '', ...counts, '', '']);
+  }
+
+  return toCsvDocument(headers, rows);
+}
+
+/** Builds a flat list of all planned shifts of a year (one row per assignment). */
+export function buildShiftAssignmentsCsv(params: {
+  employees: Employee[];
+  teams: Team[];
+  assignments: ShiftAssignment[];
+  templates: ShiftTemplate[];
+  absences: Absence[];
+  settings: Pick<TeamSettings, 'defaultState'>;
+  year: number;
+}): string {
+  const { employees, teams, assignments, templates, absences, settings, year } = params;
+  const employeeById = new Map(employees.map((e) => [e.id, e]));
+  const teamNameById = new Map(teams.map((t) => [t.id, t.name]));
+  const templateMap = new Map(templates.map((t) => [t.id, t]));
+  const yearPrefix = `${year}-`;
+  const selected = assignments
+    .filter((a) => a.date.startsWith(yearPrefix) && employeeById.has(a.employeeId))
+    .sort(
+      (a, b) =>
+        a.date.localeCompare(b.date) ||
+        (employeeById.get(a.employeeId)?.name ?? '').localeCompare(
+          employeeById.get(b.employeeId)?.name ?? '',
+          'de',
+        ),
+    );
+  const holidayMap = buildHolidayMapForDates(
+    selected.map((a) => a.date),
+    settings.defaultState,
+  );
+  const sourceLabels: Record<ShiftAssignment['source'], string> = {
+    rotation: 'Rotation',
+    manual: 'Manuell',
+    swap: 'Tausch',
+  };
+
+  const headers = [
+    'Datum',
+    'Wochentag',
+    'KW',
+    'Mitarbeiter',
+    'E-Mail',
+    'Team',
+    'Schicht',
+    'Kürzel',
+    'Start',
+    'Ende',
+    'Pause (Min.)',
+    'Netto (Std.)',
+    'Homeoffice',
+    'Status',
+    'Quelle',
+    'Notiz',
+  ];
+
+  const rows = selected.map((a) => {
+    const employee = employeeById.get(a.employeeId)!;
+    const eff = resolveEffectiveShift(
+      a.date,
+      a.employeeId,
+      a,
+      templateMap,
+      absences,
+      settings,
+      holidayMap,
+    );
+    const overridden = eff.status === 'overridden_by_absence';
+    return [
+      formatDateDeCsv(a.date),
+      WEEKDAY_SHORT[getIsoWeekday(a.date)],
+      getIsoWeekNumber(a.date),
+      employee.name,
+      employee.email,
+      (employee.teamId && teamNameById.get(employee.teamId)) || '',
+      eff.label ?? '',
+      eff.shortCode ?? '',
+      eff.startTime ?? '',
+      eff.endTime ?? '',
+      eff.breakMinutes,
+      overridden ? 0 : formatNumberDeCsv(eff.netMinutes / 60),
+      eff.blockInfo.isRemote ? 'Ja' : 'Nein',
+      overridden ? `Überlagert (${eff.blockInfo.label ?? 'Abwesend'})` : 'Aktiv',
+      sourceLabels[a.source] ?? a.source,
+      a.note ?? '',
     ];
   });
 

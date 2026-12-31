@@ -8,7 +8,11 @@ import {
   FileSpreadsheet,
   X,
 } from 'lucide-react';
-import { buildAbsencesCsv, buildAnnualSummaryCsv } from '../../shared/csvExport';
+import {
+  buildAbsencesCsv,
+  buildAnnualSummaryCsv,
+  buildShiftAssignmentsCsv,
+} from '../../shared/csvExport';
 import { buildIcsCalendar } from '../../shared/ics';
 import type { Absence, Employee, ShiftPlanData, Team, TeamSettings } from '../../shared/types';
 import {
@@ -218,6 +222,24 @@ export function CalendarExportModal({
     triggerFileDownload(
       csv,
       `urlaubsplanner-abwesenheiten-${csvYear}-${label}.csv`,
+      'text/csv;charset=utf-8',
+    );
+  };
+
+  const handleDownloadShiftsCsv = () => {
+    const { list, label } = getCsvFilteredEmployees();
+    const csv = buildShiftAssignmentsCsv({
+      employees: list,
+      teams,
+      assignments: shifts.assignments,
+      templates: shifts.templates,
+      absences,
+      settings: { defaultState: settings.defaultState },
+      year: csvYear,
+    });
+    triggerFileDownload(
+      csv,
+      `urlaubsplanner-schichtliste-${csvYear}-${label}.csv`,
       'text/csv;charset=utf-8',
     );
   };
@@ -483,6 +505,22 @@ export function CalendarExportModal({
                     </div>
                     <div className="text-[11px] text-slate-500 mt-0.5">
                       Alle einzelnen Anträge &amp; Einträge inkl. Zeitraum, Status, Abzug &amp; Vertretung
+                    </div>
+                  </div>
+                  <Download className="w-4 h-4 shrink-0 text-[#004B9B]" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadShiftsCsv}
+                  className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white border border-[#DDE3EC] text-[#222222] hover:bg-[#F4F6F9] transition cursor-pointer text-left"
+                >
+                  <div>
+                    <div className="text-xs font-bold">
+                      Schichtliste {csvYear} (Einzelbuchungen)
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Alle geplanten Schichten inkl. Status, Netto-Stunden &amp; Quelle
                     </div>
                   </div>
                   <Download className="w-4 h-4 shrink-0 text-[#004B9B]" />

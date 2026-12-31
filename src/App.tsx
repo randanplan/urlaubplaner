@@ -760,6 +760,7 @@ export default function App() {
 
           {activeTab === 'shifts' && (
             <ShiftPlanView
+              mode={mode}
               employees={employees}
               teams={teams}
               absences={absences}

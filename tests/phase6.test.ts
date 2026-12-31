@@ -448,3 +448,155 @@ describe('Phase 6 – Task 3: ICS-Kalenderabo mit optionalen Schichten & v1/v2-T
 });
 
 
+
+import { buildShiftAssignmentsCsv, buildShiftPlanMatrixCsv } from '../shared/csvExport.js';
+import type { ShiftGroup, Team } from '../shared/types.js';
+
+describe('Phase 6 – Task 4: Schichtplan-CSV-Exporte (Matrix & Einzelbuchungen)', () => {
+  const baseEmployee = (id: string, name: string): Employee => ({
+    id,
+    name,
+    email: `${id}@dachser.de`,
+    role: 'employee',
+    teamId: 'team-1',
+    department: 'Disposition',
+    position: 'Disponent',
+    annualAllowance: 30,
+    carryoverDays: 0,
+    workingDays: [1, 2, 3, 4, 5],
+    color: '#004B9B',
+    isActive: true,
+    createdAt: '2027-01-01T00:00:00Z',
+  });
+  const empBo = baseEmployee('emp-bo', 'Anna Backoffice');
+  const empStd = baseEmployee('emp-std', 'Ben Standard');
+  const teams: Team[] = [
+    {
+      id: 'team-1',
+      name: 'Disposition',
+      description: '',
+      color: '#004B9B',
+      minPresentEmployees: 1,
+      createdAt: '2027-01-01T00:00:00Z',
+    },
+  ];
+  const groups: ShiftGroup[] = [
+    {
+      id: 'grp-1',
+      name: '=CMD()',
+      mode: 'fixed',
+      primaryTemplateId: 'shift-bo1',
+      secondaryTemplateId: null,
+      anchorWeekStart: '2027-01-04',
+      memberEmployeeIds: ['emp-bo'],
+    },
+  ];
+  const templates = DEFAULT_SHIFT_TEMPLATES.map((t) => ({ ...t }));
+  const asg = (
+    id: string,
+    employeeId: string,
+    date: string,
+    templateId: string | null,
+    extra: Partial<ShiftAssignment> = {},
+  ): ShiftAssignment => ({
+    id,
+    employeeId,
+    date,
+    templateId,
+    customLabel: null,
+    customStartTime: null,
+    customEndTime: null,
+    customBreakMinutes: null,
+    note: null,
+    source: 'manual',
+    updatedBy: 'admin-1',
+    updatedAt: '2027-01-01T00:00:00Z',
+    ...extra,
+  });
+  const assignments: ShiftAssignment[] = [
+    asg('a1', 'emp-bo', '2027-01-04', 'shift-bo1'),
+    asg('a2', 'emp-std', '2027-01-04', 'shift-f'),
+    asg('a3', 'emp-std', '2027-01-05', 'shift-s'),
+    asg('a4', 'emp-std', '2027-05-27', 'shift-f'),
+    asg('a5', 'emp-std', '2027-01-06', null, {
+      customLabel: '=EVIL()',
+      customStartTime: '09:00',
+      customEndTime: '17:30',
+      customBreakMinutes: 30,
+      note: '+SUM(A1)',
+      source: 'swap',
+    }),
+  ];
+  const absences: Absence[] = [
+    makeAbsence({ employeeId: 'emp-std', type: 'sick', startDate: '2027-01-05', endDate: '2027-01-05' }),
+    makeAbsence({ employeeId: 'emp-bo', type: 'remote', startDate: '2027-01-04', endDate: '2027-01-04' }),
+  ];
+  const dates = ['2027-01-04', '2027-01-05', '2027-01-06', '2027-05-27'];
+
+  it('builds a BOM/semicolon matrix with Backoffice first, HO, overridden shifts, holidays and footer counts', () => {
+    const csv = buildShiftPlanMatrixCsv({
+      dates,
+      employees: [empStd, empBo],
+      groups,
+      assignments,
+      templates,
+      absences,
+      settings,
+      teams,
+    });
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.replace('\uFEFF', '').split('\r\n');
+    expect(lines[0]).toBe(
+      'Bereich;Mitarbeiter;Team;Gruppe;Mo 04.01.;Di 05.01.;Mi 06.01.;Do 27.05.;Aktive Schichten;Netto-Stunden',
+    );
+    expect(lines[1].startsWith('Backoffice;Anna Backoffice;Disposition;')).toBe(true);
+    expect(lines[1]).toContain("'=CMD()");
+    expect(lines[1]).toContain('BO1 (06:00-14:30) [HO]');
+    expect(lines[2].startsWith('Standard;Ben Standard;Disposition;')).toBe(true);
+    expect(lines[2]).toContain('F (07:00-15:30)');
+    expect(lines[2]).toContain('Krank (geplant: S)');
+    expect(lines[2]).toContain('Feiertag');
+    // Aktive Schichten: F (Mo) + IND (Mi) = 2; Netto: 8 + 8 = 16
+    expect(lines[2].endsWith(';2;16')).toBe(true);
+    // Footer: blank row then template counts in order
+    const footerStart = lines.findIndex((l, i) => i > 2 && /^;*$/.test(l));
+    const footer = lines.slice(footerStart + 1).filter((l) => l.length > 0);
+    const labels = footer.map((l) => l.split(';')[0]);
+    expect(labels.slice(0, 6)).toEqual(['BO1', 'BO2', 'F', 'FF', 'S', 'M']);
+    // Sick colleague on S (Di 05.01.) leaves the planned late shift unstaffed
+    const lateRow = footer.find((l) => l.startsWith('S;'))!;
+    expect(lateRow).toContain('0 (!)');
+    const bo2 = footer.find((l) => l.startsWith('BO2;'))!;
+    expect(bo2).not.toContain('(!)');
+  });
+
+  it('builds assignment detail CSV filtered by year/employees with Status, Netto and escaped notes', () => {
+    const extra = [asg('a-old', 'emp-std', '2026-12-30', 'shift-f'), asg('a-other', 'emp-xyz', '2027-01-04', 'shift-f')];
+    const csv = buildShiftAssignmentsCsv({
+      employees: [empStd],
+      teams,
+      assignments: [...assignments, ...extra],
+      templates,
+      absences,
+      settings,
+      year: 2027,
+    });
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.replace('\uFEFF', '').split('\r\n').filter((l) => l.length > 0);
+    expect(lines[0]).toBe(
+      'Datum;Wochentag;KW;Mitarbeiter;E-Mail;Team;Schicht;Kürzel;Start;Ende;Pause (Min.);Netto (Std.);Homeoffice;Status;Quelle;Notiz',
+    );
+    expect(lines).toHaveLength(1 + 4); // a2, a3, a5, a4 for emp-std in 2027 only
+    expect(lines[1].startsWith('04.01.2027;Mo;1;Ben Standard;')).toBe(true);
+    expect(lines[1]).toContain(';Aktiv;Manuell;');
+    expect(lines[1]).toContain(';8;');
+    const sick = lines.find((l) => l.startsWith('05.01.2027'))!;
+    expect(sick).toContain('Überlagert (Krank)');
+    expect(sick).toContain(';0;');
+    const swap = lines.find((l) => l.startsWith('06.01.2027'))!;
+    expect(swap).toContain(';Tausch;');
+    expect(swap).toContain("'+SUM(A1)");
+    expect(swap).toContain("'=EVIL()");
+    expect(csv).not.toContain('2026');
+  });
+});
