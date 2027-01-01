@@ -1,6 +1,8 @@
 import { Fragment, useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
   CalendarCheck2,
+  CalendarClock,
   Check,
   ChevronDown,
   ChevronRight,
@@ -24,6 +26,7 @@ import {
   getGermanHolidays,
   getIsoWeekday,
 } from '../../shared/holidays';
+import { formatShiftLabelForEmail } from '../../shared/shifts';
 import {
   ABSENCE_TYPE_META,
   type Absence,
@@ -62,6 +65,10 @@ interface DashboardViewProps {
   onOpenShiftPlan: () => void;
   onOpenAbsenceDetail: (absence: Absence, startInEdit?: boolean) => void;
   onDecideAbsence: (id: string, action: 'approve' | 'reject' | 'cancel') => Promise<void>;
+  onRespondShiftSwap: (
+    id: string,
+    action: 'colleague_approve' | 'colleague_reject' | 'cancel' | 'admin_approve' | 'admin_reject',
+  ) => Promise<void>;
 }
 
 const ACTION_BADGE_META: Record<HistoryAction, { label: string; className: string }> = {
@@ -157,6 +164,7 @@ export function DashboardView({
   onOpenShiftPlan,
   onOpenAbsenceDetail,
   onDecideAbsence,
+  onRespondShiftSwap,
 }: DashboardViewProps) {
   const todayIso = new Date().toISOString().slice(0, 10);
   const currentYear = Number(todayIso.slice(0, 4));
@@ -181,6 +189,57 @@ export function DashboardView({
 
   const employeeMap = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
+
+  const [swapBusyId, setSwapBusyId] = useState<string | null>(null);
+  const [swapActionError, setSwapActionError] = useState<{ id: string; message: string } | null>(
+    null,
+  );
+  const swapTemplateMap = useMemo(
+    () => new Map(shifts.templates.map((t) => [t.id, t])),
+    [shifts.templates],
+  );
+  const describeSwapShift = (employeeId: string, date: string): string => {
+    const assignment = shifts.assignments.find(
+      (a) => a.employeeId === employeeId && a.date === date,
+    );
+    return assignment
+      ? formatShiftLabelForEmail(assignment, swapTemplateMap)
+      : 'Keine Schicht geplant';
+  };
+  const incomingColleagueSwaps = useMemo(
+    () =>
+      shifts.swapRequests
+        .filter((s) => s.targetEmployeeId === currentUser.id && s.status === 'pending_colleague')
+        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+    [shifts.swapRequests, currentUser.id],
+  );
+  const openAdminSwaps = useMemo(
+    () =>
+      shifts.swapRequests
+        .filter((s) => s.status === 'pending_colleague' || s.status === 'colleague_approved')
+        .sort((a, b) => {
+          const rank = (s: typeof a) => (s.status === 'colleague_approved' ? 0 : 1);
+          return rank(a) - rank(b) || a.createdAt.localeCompare(b.createdAt);
+        }),
+    [shifts.swapRequests],
+  );
+  const handleSwapAction = async (
+    id: string,
+    action: 'colleague_approve' | 'colleague_reject' | 'admin_approve' | 'admin_reject',
+  ) => {
+    setSwapBusyId(id);
+    setSwapActionError(null);
+    try {
+      await onRespondShiftSwap(id, action);
+    } catch (err) {
+      setSwapActionError({
+        id,
+        message: err instanceof Error ? err.message : 'Aktion konnte nicht ausgeführt werden.',
+      });
+    } finally {
+      setSwapBusyId(null);
+    }
+  };
 
   const availableYears = useMemo(() => {
     const years = new Set<string>();
@@ -380,6 +439,73 @@ export function DashboardView({
         onOpenShiftPlan={onOpenShiftPlan}
       />
 
+      {/* Incoming shift swap requests for current user */}
+      {incomingColleagueSwaps.length > 0 && (
+        <section className="bg-white rounded-2xl border border-[#DDE3EC] border-l-4 border-l-[#FBBA00] shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center gap-2">
+            <ArrowLeftRight className="w-4 h-4 text-[#B45309]" />
+            <h3 className="font-semibold text-[#222222]">
+              Offene Schichttausch-Anfragen an mich ({incomingColleagueSwaps.length})
+            </h3>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {incomingColleagueSwaps.map((swap) => {
+              const requester = employeeMap.get(swap.requesterId);
+              const busy = swapBusyId === swap.id;
+              return (
+                <div key={swap.id} className="p-5 flex flex-col lg:flex-row lg:items-center gap-4">
+                  <div className="flex-1 space-y-1.5">
+                    <div className="font-semibold text-slate-900">
+                      {requester?.name ?? 'Unbekannt'} möchte Schichten mit dir tauschen
+                    </div>
+                    <div className="text-xs text-slate-600 space-y-0.5">
+                      <div>
+                        Du übernimmst am {formatDateDe(swap.requesterDate)}:{' '}
+                        <strong className="text-slate-800">
+                          {describeSwapShift(swap.requesterId, swap.requesterDate)}
+                        </strong>
+                      </div>
+                      <div>
+                        Du gibst ab am {formatDateDe(swap.targetDate)}:{' '}
+                        <strong className="text-slate-800">
+                          {describeSwapShift(swap.targetEmployeeId, swap.targetDate)}
+                        </strong>
+                      </div>
+                      {swap.note && <div>Notiz: „{swap.note}“</div>}
+                    </div>
+                    {swapActionError?.id === swap.id && (
+                      <div role="alert" className="text-xs font-medium text-rose-700">
+                        {swapActionError.message}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSwapAction(swap.id, 'colleague_approve')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      Zustimmen
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSwapAction(swap.id, 'colleague_reject')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-50 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="w-4 h-4" />
+                      Ablehnen
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Admin 1-Click Approval Queue */}
       {currentUser.role === 'admin' && (
         <section className="bg-white rounded-2xl border border-[#DDE3EC] border-l-4 border-l-[#FBBA00] shadow-xs overflow-hidden">
@@ -527,6 +653,93 @@ export function DashboardView({
               })}
             </div>
           )}
+        </section>
+      )}
+
+      {/* Admin 1-Click Shift Swap Approvals */}
+      {currentUser.role === 'admin' && openAdminSwaps.length > 0 && (
+        <section className="bg-white rounded-2xl border border-[#DDE3EC] border-l-4 border-l-[#004B9B] shadow-xs overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ArrowLeftRight className="w-4 h-4 text-[#004B9B]" />
+              <h3 className="font-semibold text-[#222222]">
+                Offene Schichttausch-Freigaben ({openAdminSwaps.length})
+              </h3>
+            </div>
+            <span className="text-xs text-slate-500">Admin hat die letzte Entscheidung</span>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {openAdminSwaps.map((swap) => {
+              const requester = employeeMap.get(swap.requesterId);
+              const target = employeeMap.get(swap.targetEmployeeId);
+              const colleagueApproved = swap.status === 'colleague_approved';
+              const busy = swapBusyId === swap.id;
+              return (
+                <div key={swap.id} className="p-5 flex flex-col lg:flex-row lg:items-center gap-4">
+                  <div className="flex-1 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-slate-900">
+                        {requester?.name ?? 'Unbekannt'}
+                      </span>
+                      <ArrowLeftRight className="w-3.5 h-3.5 text-slate-400" />
+                      <span className="font-semibold text-slate-900">
+                        {target?.name ?? 'Unbekannt'}
+                      </span>
+                      <span
+                        className={`inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
+                          colleagueApproved
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-amber-50 text-amber-700 border-amber-200'
+                        }`}
+                      >
+                        {colleagueApproved ? 'Kollege zugestimmt' : 'Wartet auf Kollege'}
+                      </span>
+                    </div>
+                    <div className="text-xs text-slate-600 space-y-0.5">
+                      <div>
+                        {formatDateDe(swap.requesterDate)} · {requester?.name ?? 'Unbekannt'}:{' '}
+                        <strong className="text-slate-800">
+                          {describeSwapShift(swap.requesterId, swap.requesterDate)}
+                        </strong>
+                      </div>
+                      <div>
+                        {formatDateDe(swap.targetDate)} · {target?.name ?? 'Unbekannt'}:{' '}
+                        <strong className="text-slate-800">
+                          {describeSwapShift(swap.targetEmployeeId, swap.targetDate)}
+                        </strong>
+                      </div>
+                      {swap.note && <div>Notiz: „{swap.note}“</div>}
+                    </div>
+                    {swapActionError?.id === swap.id && (
+                      <div role="alert" className="text-xs font-medium text-rose-700">
+                        {swapActionError.message}
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSwapAction(swap.id, 'admin_approve')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      {colleagueApproved ? 'Freigeben & tauschen' : 'Direkt freigeben'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => handleSwapAction(swap.id, 'admin_reject')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white text-rose-700 border border-rose-200 text-xs font-semibold hover:bg-rose-50 transition cursor-pointer disabled:opacity-50"
+                    >
+                      <X className="w-4 h-4" />
+                      Ablehnen
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </section>
       )}
 
@@ -830,6 +1043,7 @@ export function DashboardView({
                   <option value="employee">Kontingent &amp; Mitarbeiter</option>
                   <option value="team">Teams</option>
                   <option value="settings">Einstellungen</option>
+                  <option value="shift">Schichtplan</option>
                 </select>
 
                 <div className="relative flex-1 min-w-[180px]">
@@ -859,7 +1073,9 @@ export function DashboardView({
                           ? Layers
                           : entry.category === 'settings'
                             ? Settings
-                            : CalendarCheck2;
+                            : entry.category === 'shift'
+                              ? CalendarClock
+                              : CalendarCheck2;
 
                     return (
                       <li key={entry.id} className="px-5 py-3.5 hover:bg-slate-50/70">

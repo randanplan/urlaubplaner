@@ -530,9 +530,12 @@ export default function App() {
         >
           <LayoutDashboard className={`w-4 h-4 shrink-0 ${isDashboardActive ? 'text-[#FBBA00]' : ''}`} />
           <span className="flex-1 text-left">Übersicht</span>
-          {currentUser.role === 'admin' && pendingCount > 0 && (
-            <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#FBBA00] text-[#003B7A] text-[11px] font-bold">
-              {pendingCount}
+          {currentUser.role === 'admin' && pendingCount + openSwapCount > 0 && (
+            <span
+              className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full bg-[#FBBA00] text-[#003B7A] text-[11px] font-bold"
+              title={`${pendingCount} Abwesenheits- und ${openSwapCount} Schichttausch-Freigaben offen`}
+            >
+              {pendingCount + openSwapCount}
             </span>
           )}
         </button>
@@ -741,6 +744,7 @@ export default function App() {
               onOpenShiftPlan={() => handleNavigate('shifts')}
               onOpenAbsenceDetail={handleOpenAbsenceDetail}
               onDecideAbsence={handleDecideAbsence}
+              onRespondShiftSwap={handleRespondShiftSwap}
             />
           )}
 

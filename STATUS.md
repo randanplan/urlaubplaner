@@ -3,8 +3,8 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.6.0`
-- **Letzte Aktualisierung:** 2026-12-30
+- **Version:** `0.7.0`
+- **Letzte Aktualisierung:** 2026-12-31
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
 ---
@@ -39,6 +39,9 @@
 | ADR-06 | Konfliktbehandlung | *Soft-Warnings* statt harter Sperre | Überschneidungen, Vertretungskonflikte & Mindestbesetzung werden klar gewarnt; Admin behält Entscheidungsgewalt |
 | ADR-07 | Demo-Modus | Automatischer Fallback bei fehlender `DATABASE_URL` | Sofort interaktiv auf Vercel testbar, bevor Neon-DB verknüpft wird |
 | ADR-08 | Schichtplan-Modul | Separates Modul (`shared/shifts.ts`, `api/shifts.ts`, `api/shift-swaps.ts`, 9/12 Vercel-Routen) mit harten Sperren bei Urlaub/Krank/Feiertag, Homeoffice-Erlaubnis, oben fixiertem Backoffice (`BO1`/`BO2`) & Standard-Rotation `F → FF → S → M` | Klare Trennung von Urlaubs- und Schichtlogik bei gemeinsamer Abwesenheits-Datenbasis und automatischer Überlagerung |
+| ADR-09 | Schichttausch-Semantik | Tausch auch über verschiedene Tage: Jede Person bleibt auf ihrem **eigenen** Datum, nur die Schichtdefinitionen werden getauscht; Sperrprüfung (`validateShiftSwapBlock`) daher nur auf dem jeweils eigenen Tag (Feiertag/genehmigte Abwesenheit), Homeoffice erlaubt | Entspricht der Praxis in Koblenz und vermeidet falsche Sperren durch Abwesenheiten am „fremden“ Tag |
+| ADR-10 | ICS-Abo mit Schichten | Optionaler Parameter `includeShifts=1` mit getrennten HMAC-Tokens (`ics:v1:<scope>:<id>` ohne, `ics:v2:<scope>:<id>:shifts` mit Schichten); Schicht-Events mit `VTIMEZONE Europe/Berlin` und Outlook-Status **Frei** (`TRANSP:TRANSPARENT`) | Bestehende v1-Abos bleiben gültig, können aber nicht nachträglich um Schichtdaten erweitert werden; Schichten blockieren keine Outlook-Verfügbarkeit |
+| ADR-11 | Admin-Empfänger Schichttausch | Admin-Mails pro Team der Beteiligten, Fallback auf alle aktiven Admins, dedupliziert (`api/_lib/recipients.ts`); eigener Schalter `notify_shift_swap` (Standard: an); Admins erst nach Kollegen-Zustimmung benachrichtigt | Keine Mailflut bei unbeantworteten Anfragen; teamübergreifende Tausche erreichen trotzdem alle zuständigen Admins |
 
 ---
 
@@ -83,6 +86,14 @@
 - [x] Schichtplan-Ansicht (`ShiftPlanView.tsx`, `ShiftCellModal.tsx`): Monatsansicht Mo–So + KW-Filter, Backoffice oben fixiert, eigene Zeile hervorgehoben, Homeoffice-Badge, Abwesenheits-Überlagerung, standardmäßig eingeklappte Matrix-Fußzeile (`BO1`, `BO2` | `F`, `FF`, `S`, `M`) mit roter `⚠ 0`-Warnung und A4-Querformat-Druckansicht
 - [x] Backoffice-Gruppen (`fest` vs. `BO1 ↔ BO2`), Standard-Rotation (`F → FF → S → M`), optional 2-stufiger Schichttausch mit direkter Admin-Freigabe (`ShiftRotationModal.tsx`, `ShiftSwapModal.tsx`), Schichttypen-Verwaltung (`ShiftTemplatesAdminSection.tsx`) und Dashboard-Wochenkarte (`MyWeekShiftsCard.tsx`)
 
+### Phase 6: Verzahnung des Schichtplans (E-Mail, ICS, Excel & Dashboard)
+- [x] E-Mail-Benachrichtigungen bei Schichttausch (Kollege bei Anfrage, Admins nach Zustimmung, beide Parteien bei Admin-Entscheidung, Antragsteller bei Kollegen-Ablehnung; keine Mail bei Storno) mit eigenem Admin-Schalter `notify_shift_swap`
+- [x] Sperrprüfung beim Tausch auf den jeweils eigenen Tag korrigiert (`validateShiftSwapBlock`, API & Demo-Modus)
+- [x] Optionale Schichten im ICS-Abo (`includeShifts=1`, v1/v2-Tokens, `VTIMEZONE Europe/Berlin`, Outlook-Status Frei, überlagerte Schichten ausgeblendet)
+- [x] Excel-/CSV-Exporte: Schichtplan-Matrix (`Excel-Export` im Schichtplan) & Schichtliste (Einzelbuchungen) im Export-Dialog, inkl. Formel-Injection-Schutz
+- [x] `ICS-Abo`-Schnellzugriff im Schichtplan, Dashboard-Karten „Offene Schichttausch-Anfragen an mich“ & „Offene Schichttausch-Freigaben“ (1-Klick), Admin-Badge `Übersicht` inkl. Schichttausche, Historie-Filter `Schichtplan`
+- [x] Weiterhin **9/12** Vercel-Routen (neue Helfer ausschließlich in `api/_lib/`)
+
 ---
 
 ## Bekannte Einschränkungen & Nächste Schritte
@@ -94,6 +105,14 @@
 ---
 
 ## Changelog
+
+### `0.7.0` – 2026-12-31 (Phase 6: Verzahnung des Schichtplans)
+- **E-Mail-Benachrichtigungen (`shared/mailTemplates.ts`, `api/shift-swaps.ts`, `api/_lib/recipients.ts`, `api/settings.ts`, `AdminView.tsx`):** 3 neue HTML-escapte Mail-Vorlagen für Schichttausch-Anfrage, Admin-Freigabe und Entscheidung; 4. Admin-Schalter **„Schichttausch“** (`notify_shift_swap`, Standard: an); alle Mail-Trigger fehlertolerant (Tausch wird nie durch Mailfehler blockiert).
+- **Sperrprüfung korrigiert (`shared/shifts.ts`):** `validateShiftSwapBlock` prüft Feiertage/genehmigte Abwesenheiten nur am jeweils eigenen Tag – gilt serverseitig und im Demo-Modus.
+- **ICS-Abo mit Schichten (`shared/ics.ts`, `api/calendar.ts`, `api/_lib/auth.ts`, `CalendarExportModal.tsx`):** Checkbox „Geplante Schichten mit ausliefern“, `VTIMEZONE Europe/Berlin`, Outlook-Status **Frei**, Nachtschicht-Umbruch, `[HO]`-Kennzeichnung; getrennte v1/v2-Tokens.
+- **Excel-/CSV-Exporte (`shared/csvExport.ts`, `ShiftPlanView.tsx`, `CalendarExportModal.tsx`):** `buildShiftPlanMatrixCsv` (Backoffice oben, Feiertage, „Krank (geplant: S)“, Besetzungs-Fußzeile mit `0 (!)`) und `buildShiftAssignmentsCsv` (Status, Netto-Stunden, Quelle) – UTF-8-BOM, `;`-Trenner, Formel-Injection-Schutz.
+- **Dashboard (`DashboardView.tsx`, `App.tsx`):** 1-Klick-Karten für Kollegen-Zustimmung und Admin-Freigabe von Schichttauschen (inkl. Inline-Fehleranzeige), Admin-Badge `Übersicht` = offene Anträge + Schichttausche, Historie-Filter **„Schichtplan“**.
+- **Qualitätssicherung:** `tests/phase6.test.ts` (+13 Tests → **58/58 Vitest-Tests** bestanden), `npm run typecheck` und `npm run build` ohne Fehler; weiterhin **9/12** Vercel-Routen.
 
 ### `0.6.0` – 2026-12-30 (Phase 5: Schichtplan-Modul zusätzlich zum Team-Kalender)
 - **Schichtplan-Engine (`shared/shifts.ts`, `shared/types.ts`, `tests/shifts.test.ts`):**
