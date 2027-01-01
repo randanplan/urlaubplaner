@@ -3,8 +3,8 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.7.0`
-- **Letzte Aktualisierung:** 2026-12-31
+- **Version:** `0.7.1`
+- **Letzte Aktualisierung:** 2027-01-01
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
 ---
@@ -94,6 +94,14 @@
 - [x] `ICS-Abo`-Schnellzugriff im Schichtplan, Dashboard-Karten „Offene Schichttausch-Anfragen an mich“ & „Offene Schichttausch-Freigaben“ (1-Klick), Admin-Badge `Übersicht` inkl. Schichttausche, Historie-Filter `Schichtplan`
 - [x] Weiterhin **9/12** Vercel-Routen (neue Helfer ausschließlich in `api/_lib/`)
 
+### Phase 7: UI-Feinschliff, Mobile-Tabellen, Admin-Tabs & Barrierefreiheit
+- [x] Doppelten CTA entfernt: einzige Sticky-Aktion im Header (`App.tsx`), redundanten Mobil-Button in `DashboardView.tsx` entfernt
+- [x] Responsive Tabellen: mobile Kartenansicht (`md:hidden`) & opake, rechts `sticky` fixierte Aktionsspalte auf Tablet/Desktop (`AdminView.tsx`, `DashboardView.tsx`)
+- [x] Kompakter Leerzustand für `Offene Freigaben (0)` als schmale smaragdgrüne Statusleiste (`DashboardView.tsx`)
+- [x] Admin-Bereich in sticky WAI-ARIA-Tabs strukturiert (`Mitarbeiter`, `Teams`, `Schichttypen`, `Einstellungen`, `E-Mail` mit Pfeiltasten-/Home-/End-Steuerung)
+- [x] Zentrale `ModalOverlay`-Komponente (`role="dialog"`, `aria-modal="true"`, gestapelter Fokusfang, `Escape`, Fokus-Rückgabe, `data-autofocus`, pointer-sicherer Light-Dismiss) für alle 10 Modals & Mobil-Drawer; `aria-live="polite"`-Toast-Region in `App.tsx` inkl. Pause bei Hover/Fokus
+- [x] Compositor-sichere Einblend- & Drawer-Animationen (`opacity`/`transform`) mit `@media (prefers-reduced-motion)`-Respekt und sanften Fortschrittsbalken (`src/index.css`, `DashboardView.tsx`)
+
 ---
 
 ## Bekannte Einschränkungen & Nächste Schritte
@@ -105,6 +113,14 @@
 ---
 
 ## Changelog
+
+### `0.7.1` – 2027-01-01 (Phase 7: UI-Feinschliff, Mobile-Tabellen, Admin-Tabs & Barrierefreiheit)
+- **Einziger Sticky-CTA (`src/App.tsx`, `src/components/DashboardView.tsx`):** Doppelten „Abwesenheit eintragen“-Button im Dashboard entfernt; die Sticky-Kopfzeile zeigt mobil kompakt `Antrag` und ab `sm:` `Abwesenheit eintragen`.
+- **Responsive Tabellen (`src/components/AdminView.tsx`, `src/components/DashboardView.tsx`):** Auf kleinen Displays werden Mitarbeiter & Abwesenheitsanträge als Karten gerendert; ab `md:` (inkl. 960px) bleibt die Aktionsspalte rechts opak `sticky` sichtbar, ergänzt um `scope="col"` und eindeutige `aria-label`s.
+- **Kompakter Leerzustand (`src/components/DashboardView.tsx`):** „Offene Freigaben (0)“ erscheint als schmale grüne Statusleiste; leere Filter-/Vertretungszustände wurden kompakter gepolstert.
+- **Admin-Tabs (`src/components/AdminView.tsx`, `src/lib/a11y.ts`):** Die fünf Admin-Bereiche (`Mitarbeiter`, `Teams`, `Schichttypen`, `Einstellungen`, `E-Mail`) sind über eine sticky Tab-Leiste mit `ArrowLeft`/`ArrowRight`/`Home`/`End`-Unterstützung erreichbar; Formularstände bleiben beim Tab-Wechsel erhalten.
+- **Barrierefreiheit & Animationen (`src/components/ModalOverlay.tsx`, `src/index.css`, `src/App.tsx`, alle Modals):** Alle Modals und der mobile Drawer nutzen `ModalOverlay` (`role="dialog"`, `aria-modal="true"`, gestapelter Fokusfang, `Escape`-Schließen, Fokus-Rückgabe, pointer-sicherer Light-Dismiss); explizite `htmlFor`/`id`-Labels und `role="alert"`-Fehler in `AbsenceModal` & `PasswordModal`; dauerhaft gemountete `aria-live="polite"`-Toast-Region mit Schließen-Button und Hover-/Fokus-Pause; dezente `opacity`/`transform`-Animationen mit `prefers-reduced-motion`-Unterstützung und Druck-Deaktivierung.
+- **Qualitätssicherung:** `tests/a11y.test.ts` (+8 Tests → **66/66 Vitest-Tests** in 9 Dateien bestanden), `npm run typecheck` und `npm run build` ohne Fehler; weiterhin **9/12** Vercel-Routen.
 
 ### `0.7.0` – 2026-12-31 (Phase 6: Verzahnung des Schichtplans)
 - **E-Mail-Benachrichtigungen (`shared/mailTemplates.ts`, `api/shift-swaps.ts`, `api/_lib/recipients.ts`, `api/settings.ts`, `AdminView.tsx`):** 3 neue HTML-escapte Mail-Vorlagen für Schichttausch-Anfrage, Admin-Freigabe und Entscheidung; 4. Admin-Schalter **„Schichttausch“** (`notify_shift_swap`, Standard: an); alle Mail-Trigger fehlertolerant (Tausch wird nie durch Mailfehler blockiert).

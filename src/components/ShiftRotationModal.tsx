@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus, Repeat, ShieldCheck, Trash2, Users, X } from 'lucide-react';
+import { ModalOverlay } from './ModalOverlay';
 import {
   DEFAULT_STANDARD_ROTATION_IDS,
   getIsoWeekMonday,
@@ -188,18 +189,15 @@ export function ShiftRotationModal({
   const templateMap = useMemo(() => new Map(templates.map((t) => [t.id, t])), [templates]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
-      onClick={onClose}
+    <ModalOverlay
+      onClose={onClose}
+      labelledBy="shift-rotation-modal-title"
+      panelClassName="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-[#DDE3EC] bg-white shadow-xl"
     >
-      <div
-        className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-[#DDE3EC] bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#DDE3EC] px-5 py-4">
           <div>
-            <h3 className="text-base font-bold text-[#003B7A]">
+            <h3 id="shift-rotation-modal-title" className="text-base font-bold text-[#003B7A]">
               Backoffice-Gruppen & Standard-Rotation
             </h3>
             <p className="text-xs text-slate-500">
@@ -209,7 +207,8 @@ export function ShiftRotationModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Schließen"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -566,7 +565,6 @@ export function ShiftRotationModal({
             Fertig
           </button>
         </div>
-      </div>
-    </div>
+    </ModalOverlay>
   );
 }

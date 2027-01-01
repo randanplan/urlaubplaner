@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ModalOverlay } from './ModalOverlay';
 import {
   AlertTriangle,
   ArrowLeftRight,
@@ -125,18 +126,15 @@ export function ShiftCellModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
-      onClick={onClose}
+    <ModalOverlay
+      onClose={onClose}
+      labelledBy="shift-cell-modal-title"
+      panelClassName="w-full max-w-lg rounded-2xl border border-[#DDE3EC] bg-white shadow-xl max-h-[92vh] overflow-y-auto"
     >
-      <div
-        className="w-full max-w-lg rounded-2xl border border-[#DDE3EC] bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#DDE3EC] px-5 py-4">
           <div>
-            <h3 className="text-base font-bold text-[#003B7A]">
+            <h3 id="shift-cell-modal-title" className="text-base font-bold text-[#003B7A]">
               {employee.name} · {formatDateDe(date)}
             </h3>
             <p className="text-xs text-slate-500">
@@ -445,7 +443,6 @@ export function ShiftCellModal({
             </form>
           )}
         </div>
-      </div>
-    </div>
+    </ModalOverlay>
   );
 }

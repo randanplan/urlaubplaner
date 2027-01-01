@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { ModalOverlay } from './ModalOverlay';
 import {
   AlertTriangle,
   Calculator,
@@ -94,14 +95,6 @@ export function AbsenceDetailModal({
     setNote(absence.note ?? '');
     setAdminNote(absence.adminNote ?? '');
   }, [absence]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
 
   const employeeMap = useMemo(() => new Map(employees.map((e) => [e.id, e])), [employees]);
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
@@ -228,17 +221,12 @@ export function AbsenceDetailModal({
   const typeStyle = ABSENCE_BADGE_STYLES[absence.type];
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4"
-      onClick={onClose}
+    <ModalOverlay
+      onClose={onClose}
+      labelledBy="absence-detail-modal-title"
+      backdropClassName="bg-slate-900/40"
+      panelClassName="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[92vh] overflow-y-auto"
     >
-      <div
-        className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-xl max-h-[92vh] overflow-y-auto"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="absence-detail-modal-title"
-      >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 px-6 py-4 border-b border-slate-100">
           <div className="flex items-center gap-3 min-w-0">
@@ -725,7 +713,6 @@ export function AbsenceDetailModal({
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </ModalOverlay>
   );
 }

@@ -1,5 +1,6 @@
 import { useMemo, useState, type FormEvent } from 'react';
 import { ArrowRight, CalendarRange, Check, X } from 'lucide-react';
+import { ModalOverlay } from './ModalOverlay';
 import { calculateYearEndCarryoverPreview } from '../../shared/carryover';
 import type { Absence, Employee, Team, TeamSettings } from '../../shared/types';
 import { formatDaysDe } from '../lib/format';
@@ -73,14 +74,18 @@ export function CarryoverModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
-      <div className="w-full max-w-2xl bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden max-h-[90vh] flex flex-col">
+    <ModalOverlay
+      onClose={onClose}
+      labelledBy="carryover-modal-title"
+      backdropClassName="bg-slate-900/50"
+      panelClassName="w-full max-w-2xl bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden max-h-[90vh] flex flex-col"
+    >
         {/* Header */}
         <div className="bg-[#003B7A] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#FBBA00] shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <CalendarRange className="w-5 h-5 text-[#FBBA00] shrink-0" />
             <div className="min-w-0">
-              <h3 className="text-sm font-bold truncate">
+              <h3 id="carryover-modal-title" className="text-sm font-bold truncate">
                 Jahreswechsel-Assistent (Resturlaub-Übertrag)
               </h3>
               <p className="text-[11px] text-blue-100/80 truncate">
@@ -246,7 +251,6 @@ export function CarryoverModal({
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalOverlay>
   );
 }

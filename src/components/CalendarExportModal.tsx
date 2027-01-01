@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { ModalOverlay } from './ModalOverlay';
 import {
   CalendarPlus,
   Check,
@@ -247,14 +248,18 @@ export function CalendarExportModal({
   const yearOptions = [initialYear - 1, initialYear, initialYear + 1];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
-      <div className="w-full max-w-lg bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden">
+    <ModalOverlay
+      onClose={onClose}
+      labelledBy="calendar-export-modal-title"
+      backdropClassName="bg-slate-900/50"
+      panelClassName="w-full max-w-lg bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden max-h-[92vh] overflow-y-auto"
+    >
         {/* Header */}
         <div className="bg-[#003B7A] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#FBBA00]">
           <div className="flex items-center gap-2.5 min-w-0">
             <CalendarPlus className="w-5 h-5 text-[#FBBA00] shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm font-bold truncate">Kalender-Abo &amp; Excel-Export</h2>
+              <h2 id="calendar-export-modal-title" className="text-sm font-bold truncate">Kalender-Abo &amp; Excel-Export</h2>
               <p className="text-[11px] text-blue-100/80 truncate">
                 Outlook / Google / Apple (.ics) &amp; HR-Jahresübersicht (.csv)
               </p>
@@ -539,7 +544,6 @@ export function CalendarExportModal({
             </>
           )}
         </div>
-      </div>
-    </div>
+    </ModalOverlay>
   );
 }

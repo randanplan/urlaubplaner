@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ArrowLeftRight, Check, CheckCircle2, Clock, X, XCircle } from 'lucide-react';
+import { ModalOverlay } from './ModalOverlay';
 import type {
   Employee,
   ShiftAssignment,
@@ -156,14 +157,11 @@ export function ShiftSwapModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
-      onClick={onClose}
+    <ModalOverlay
+      onClose={onClose}
+      labelledBy="shift-swap-modal-title"
+      panelClassName="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-[#DDE3EC] bg-white shadow-xl"
     >
-      <div
-        className="flex max-h-[88vh] w-full max-w-2xl flex-col rounded-2xl border border-[#DDE3EC] bg-white shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-[#DDE3EC] px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -171,7 +169,7 @@ export function ShiftSwapModal({
               <ArrowLeftRight className="h-4 w-4" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-[#003B7A]">Schichttausch</h3>
+              <h3 id="shift-swap-modal-title" className="text-base font-bold text-[#003B7A]">Schichttausch</h3>
               <p className="text-xs text-slate-500">
                 Kollege kann zustimmen · Admin kann jederzeit direkt freigeben
               </p>
@@ -180,7 +178,8 @@ export function ShiftSwapModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+            aria-label="Schließen"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -431,7 +430,6 @@ export function ShiftSwapModal({
             </form>
           )}
         </div>
-      </div>
-    </div>
+    </ModalOverlay>
   );
 }

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { ModalOverlay } from './ModalOverlay';
 import {
   AlertTriangle,
   Briefcase,
@@ -50,15 +51,6 @@ export function ConflictWarningsList({
     () => new Map(employees.map((e) => [e.id, e])),
     [employees],
   );
-
-  useEffect(() => {
-    if (!selectedEmployeeId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setSelectedEmployeeId(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedEmployeeId]);
 
   const selectedEmployee = selectedEmployeeId
     ? employeeMap.get(selectedEmployeeId) ?? null
@@ -228,17 +220,12 @@ export function ConflictWarningsList({
 
       {/* Employee Info Modal (z-[60] so it renders cleanly above AbsenceModal at z-50) */}
       {selectedEmployee && selectedBalance && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-slate-900/45 backdrop-blur-[1px] p-4"
-          onClick={() => setSelectedEmployeeId(null)}
+        <ModalOverlay
+          onClose={() => setSelectedEmployeeId(null)}
+          zIndexClass="z-[60]"
+          labelledBy="employee-info-modal-title"
+          panelClassName="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="employee-info-modal-title"
-            className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-md max-h-[90vh] overflow-y-auto"
-            onClick={(e) => e.stopPropagation()}
-          >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-slate-100">
               <div className="flex items-center gap-3 min-w-0">
@@ -418,8 +405,7 @@ export function ConflictWarningsList({
                 </button>
               </div>
             </div>
-          </div>
-        </div>
+        </ModalOverlay>
       )}
     </>
   );

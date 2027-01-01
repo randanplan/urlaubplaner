@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarClock,
   Database,
@@ -66,6 +66,7 @@ import { AdminView } from './components/AdminView';
 import { DachserLogo } from './components/DachserBrand';
 import { DashboardView } from './components/DashboardView';
 import { LoginView } from './components/LoginView';
+import { ModalOverlay } from './components/ModalOverlay';
 import { PasswordModal } from './components/PasswordModal';
 import { ShiftPlanView } from './components/ShiftPlanView';
 import { ShiftRotationModal } from './components/ShiftRotationModal';
@@ -109,14 +110,44 @@ export default function App() {
   const [mailStatus, setMailStatus] = useState<
     { configured: boolean; provider: 'resend' | 'microsoft365' | 'smtp' | 'none'; testOverrideActive: boolean } | undefined
   >(undefined);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ id: number; message: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const toastSeqRef = useRef(0);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 3500);
+  const clearToastTimer = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
   }, []);
+
+  const scheduleToastDismiss = useCallback(
+    (toastId: number) => {
+      clearToastTimer();
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast((prev) => (prev?.id === toastId ? null : prev));
+        toastTimerRef.current = null;
+      }, 4000);
+    },
+    [clearToastTimer],
+  );
+
+  const showToast = useCallback(
+    (message: string) => {
+      toastSeqRef.current += 1;
+      const nextId = toastSeqRef.current;
+      setToast({ id: nextId, message });
+      scheduleToastDismiss(nextId);
+    },
+    [scheduleToastDismiss],
+  );
+
+  const dismissToast = useCallback(() => {
+    clearToastTimer();
+    setToast(null);
+  }, [clearToastTimer]);
+
+  useEffect(() => () => clearToastTimer(), [clearToastTimer]);
 
   const refreshData = useCallback(async (targetMode: AppMode) => {
     const data = await loadAppData(targetMode);
@@ -634,15 +665,15 @@ export default function App() {
 
       {/* Mobile Slide-Over Sidebar Drawer */}
       {mobileMenuOpen && (
-        <div className="no-print fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-[1px]"
-            onClick={() => setMobileMenuOpen(false)}
-          />
-          <aside className="relative z-10 w-64 max-w-[82vw] h-full shadow-xl">
-            {renderSidebarContent(true)}
-          </aside>
-        </div>
+        <ModalOverlay
+          variant="drawer"
+          onClose={() => setMobileMenuOpen(false)}
+          ariaLabel="Hauptmenü"
+          backdropClassName="no-print lg:hidden"
+          panelClassName="relative z-10 w-64 max-w-[82vw] h-full shadow-xl"
+        >
+          {renderSidebarContent(true)}
+        </ModalOverlay>
       )}
 
       {/* Main Content Area */}
@@ -666,6 +697,7 @@ export default function App() {
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Menü öffnen"
+              aria-expanded={mobileMenuOpen}
               className="p-2 rounded-lg text-white hover:bg-white/10 cursor-pointer shrink-0"
             >
               <Menu className="w-5 h-5" />
@@ -681,8 +713,9 @@ export default function App() {
             onClick={() => handleOpenNewModal()}
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FBBA00] text-[#003B7A] text-xs font-bold hover:bg-[#E5A900] transition cursor-pointer shrink-0"
           >
-            <Plus className="w-3.5 h-3.5" />
-            Antrag
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+            <span className="sm:hidden">Antrag</span>
+            <span className="hidden sm:inline">Abwesenheit eintragen</span>
           </button>
         </header>
 
@@ -740,7 +773,6 @@ export default function App() {
               shifts={shifts}
               sectionTab={dashboardSectionTab}
               onSectionTabChange={setDashboardSectionTab}
-              onOpenNewModal={() => handleOpenNewModal()}
               onOpenShiftPlan={() => handleNavigate('shifts')}
               onOpenAbsenceDetail={handleOpenAbsenceDetail}
               onDecideAbsence={handleDecideAbsence}
@@ -877,12 +909,38 @@ export default function App() {
         );
       })()}
 
-      {/* Toast */}
-      {toast && (
-        <div className="no-print fixed bottom-5 right-5 z-50 rounded-xl bg-[#003B7A] border-l-4 border-[#FBBA00] text-white text-sm font-medium px-4 py-3 shadow-lg">
-          {toast}
-        </div>
-      )}
+      {/* Permanently mounted live region announces toast text without button labels */}
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {toast ? toast.message : ''}
+      </div>
+
+      {/* Toast Region */}
+      <div
+        role="region"
+        aria-label="Benachrichtigungen"
+        className="no-print fixed bottom-4 right-4 left-4 sm:left-auto z-[70] pointer-events-none flex justify-end"
+      >
+        {toast && (
+          <div
+            key={toast.id}
+            onMouseEnter={clearToastTimer}
+            onMouseLeave={() => scheduleToastDismiss(toast.id)}
+            onFocus={clearToastTimer}
+            onBlur={() => scheduleToastDismiss(toast.id)}
+            className="ui-toast pointer-events-auto max-w-md w-full sm:w-auto flex items-center gap-3 rounded-xl bg-[#003B7A] border-l-4 border-[#FBBA00] text-white text-sm font-medium pl-4 pr-2.5 py-2.5 shadow-lg"
+          >
+            <span className="flex-1">{toast.message}</span>
+            <button
+              type="button"
+              onClick={dismissToast}
+              aria-label="Meldung schließen"
+              className="p-1 rounded-lg text-blue-100 hover:bg-white/15 hover:text-white transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

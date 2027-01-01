@@ -4,13 +4,13 @@ import {
   CalendarCheck2,
   CalendarClock,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   History,
   Layers,
   Pencil,
-  Plus,
   Search,
   Settings,
   Sparkles,
@@ -61,7 +61,6 @@ interface DashboardViewProps {
   shifts: ShiftPlanData;
   sectionTab?: 'requests' | 'history';
   onSectionTabChange?: (tab: 'requests' | 'history') => void;
-  onOpenNewModal: () => void;
   onOpenShiftPlan: () => void;
   onOpenAbsenceDetail: (absence: Absence, startInEdit?: boolean) => void;
   onDecideAbsence: (id: string, action: 'approve' | 'reject' | 'cancel') => Promise<void>;
@@ -160,7 +159,6 @@ export function DashboardView({
   shifts,
   sectionTab: controlledSectionTab,
   onSectionTabChange,
-  onOpenNewModal,
   onOpenShiftPlan,
   onOpenAbsenceDetail,
   onDecideAbsence,
@@ -363,26 +361,16 @@ export function DashboardView({
   return (
     <div className="space-y-6">
       {/* Header row */}
-      <div className="bg-white rounded-2xl border border-[#DDE3EC] px-5 py-4 shadow-xs flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-bold text-[#222222]">
-            Hallo, {currentUser.name.split(' ')[0]}
-          </h2>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Dein Urlaubskonto {currentYear} · Niederlassung Koblenz · Feiertage:{' '}
-            <span className="font-semibold text-[#003B7A]">
-              {getStateName(settings.defaultState)} ({settings.defaultState})
-            </span>
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={onOpenNewModal}
-          className="lg:hidden inline-flex items-center justify-center gap-2 rounded-lg bg-[#FBBA00] text-[#003B7A] px-4 py-2.5 text-sm font-bold shadow-xs hover:bg-[#E5A900] transition cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          Abwesenheit eintragen
-        </button>
+      <div className="bg-white rounded-2xl border border-[#DDE3EC] px-5 py-4 shadow-xs">
+        <h2 className="text-xl font-bold text-[#222222]">
+          Hallo, {currentUser.name.split(' ')[0]}
+        </h2>
+        <p className="text-sm text-slate-600 mt-0.5">
+          Dein Urlaubskonto {currentYear} · Niederlassung Koblenz · Feiertage:{' '}
+          <span className="font-semibold text-[#003B7A]">
+            {getStateName(settings.defaultState)} ({settings.defaultState})
+          </span>
+        </p>
       </div>
 
       {/* Vacation KPI Cards (Variante A content + DACHSER top accent bars) */}
@@ -420,7 +408,7 @@ export function DashboardView({
           </div>
           <div className="w-full h-1.5 bg-slate-100 rounded-full mt-2 overflow-hidden">
             <div
-              className="h-full rounded-full"
+              className="h-full rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none"
               style={{
                 width: `${usedPercent}%`,
                 background: 'linear-gradient(90deg, #004B9B 0%, #FBBA00 100%)',
@@ -507,23 +495,31 @@ export function DashboardView({
       )}
 
       {/* Admin 1-Click Approval Queue */}
-      {currentUser.role === 'admin' && (
-        <section className="bg-white rounded-2xl border border-[#DDE3EC] border-l-4 border-l-[#FBBA00] shadow-xs overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#B45309]" />
-              <h3 className="font-semibold text-[#222222]">
-                Offene Freigaben ({pendingApprovals.length})
-              </h3>
+      {currentUser.role === 'admin' &&
+        (pendingApprovals.length === 0 ? (
+          <div className="bg-emerald-50/80 rounded-xl border border-emerald-200/90 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-900">
+            <div className="flex items-center gap-2 font-medium">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" aria-hidden="true" />
+              <span>
+                <strong>Keine offenen Freigaben</strong> – alle Anträge sind aktuell bearbeitet.
+              </span>
             </div>
-            <span className="text-xs text-slate-500">1-Klick-Entscheidung durch Admin</span>
+            <span className="text-[11px] font-semibold text-emerald-700 bg-white/80 border border-emerald-200 px-2 py-0.5 rounded-full">
+              0 ausstehend
+            </span>
           </div>
-
-          {pendingApprovals.length === 0 ? (
-            <div className="p-6 text-center text-sm text-slate-500">
-              Alle Anträge sind bearbeitet – aktuell keine offenen Freigaben.
+        ) : (
+          <section className="bg-white rounded-2xl border border-[#DDE3EC] border-l-4 border-l-[#FBBA00] shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#B45309]" />
+                <h3 className="font-semibold text-[#222222]">
+                  Offene Freigaben ({pendingApprovals.length})
+                </h3>
+              </div>
+              <span className="text-xs text-slate-500">1-Klick-Entscheidung durch Admin</span>
             </div>
-          ) : (
+
             <div className="divide-y divide-slate-100">
               {pendingApprovals.map((absence) => {
                 const emp = employeeMap.get(absence.employeeId);
@@ -652,9 +648,8 @@ export function DashboardView({
                 );
               })}
             </div>
-          )}
-        </section>
-      )}
+          </section>
+        ))}
 
       {/* Admin 1-Click Shift Swap Approvals */}
       {currentUser.role === 'admin' && openAdminSwaps.length > 0 && (
@@ -844,161 +839,306 @@ export function DashboardView({
               </div>
 
               {scopedAbsences.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500">
+                <div className="px-5 py-5 text-center text-sm text-slate-500">
                   Keine Anträge für die gewählten Filter gefunden.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
-                      <tr>
-                        <th className="text-left px-5 py-3 font-medium">Zeitraum</th>
-                        {currentUser.role === 'admin' && requestsScope === 'team' && (
-                          <th className="text-left px-3 py-3 font-medium">Mitarbeiter</th>
-                        )}
-                        <th className="text-left px-3 py-3 font-medium">Art</th>
-                        <th className="text-right px-3 py-3 font-medium">Abzug</th>
-                        <th className="text-left px-3 py-3 font-medium">Status</th>
-                        <th className="text-right px-5 py-3 font-medium">Aktion</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {scopedAbsences.map((a) => {
-                        const typeStyle = ABSENCE_BADGE_STYLES[a.type];
-                        const statusMeta = STATUS_META[a.status];
-                        const emp = employeeMap.get(a.employeeId);
-                        const isExpanded = expandedAbsenceId === a.id;
-                        const historyEvents = isExpanded
-                          ? buildAbsenceHistory(a, employeeMap)
-                          : [];
-                        const colSpan =
-                          currentUser.role === 'admin' && requestsScope === 'team' ? 6 : 5;
+                <>
+                  {/* Mobile cards */}
+                  <ul className="md:hidden divide-y divide-slate-100">
+                    {scopedAbsences.map((a) => {
+                      const typeStyle = ABSENCE_BADGE_STYLES[a.type];
+                      const statusMeta = STATUS_META[a.status];
+                      const emp = employeeMap.get(a.employeeId);
+                      const isExpanded = expandedAbsenceId === a.id;
+                      const historyEvents = isExpanded
+                        ? buildAbsenceHistory(a, employeeMap)
+                        : [];
+                      const canEdit =
+                        currentUser.role === 'admin' ||
+                        (a.employeeId === currentUser.id &&
+                          (a.status === 'pending' || a.status === 'approved'));
 
-                        return (
-                          <Fragment key={a.id}>
-                            <tr
+                      return (
+                        <li key={a.id} className="px-4 py-3.5 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-sm font-semibold text-slate-900">
+                              {formatDateRangeDe(a.startDate, a.endDate)}
+                              {a.isHalfDay ? (
+                                <span className="text-xs text-slate-500 ml-1">(½ Tag)</span>
+                              ) : null}
+                            </span>
+                            <span
+                              className={`inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full ${statusMeta.className}`}
+                            >
+                              {statusMeta.label}
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                            <span
+                              className={`inline-flex items-center gap-1.5 font-medium px-2 py-0.5 rounded-full border ${typeStyle.bg} ${typeStyle.text} ${typeStyle.border}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${typeStyle.dot}`} />
+                              {ABSENCE_TYPE_META[a.type].shortLabel}
+                            </span>
+                            {currentUser.role === 'admin' && requestsScope === 'team' && (
+                              <span className="font-medium text-slate-800">
+                                {emp?.name ?? 'Unbekannt'}
+                              </span>
+                            )}
+                            <span>
+                              Urlaubsabzug:{' '}
+                              <strong className="text-slate-800">
+                                {formatDaysDe(a.deductedDays)}
+                              </strong>
+                            </span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                            {canEdit && (
+                              <button
+                                type="button"
+                                onClick={() => onOpenAbsenceDetail(a, true)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                Bearbeiten
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
                               onClick={() =>
                                 setExpandedAbsenceId((prev) => (prev === a.id ? null : a.id))
                               }
-                              className="hover:bg-slate-50/80 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1.5 text-xs font-medium text-blue-700 hover:bg-blue-50 cursor-pointer"
                             >
-                              <td className="px-5 py-3 font-medium text-slate-900 whitespace-nowrap">
-                                <span className="inline-flex items-center gap-1.5">
-                                  {isExpanded ? (
-                                    <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-                                  ) : (
-                                    <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                                  )}
-                                  <span>
-                                    {formatDateRangeDe(a.startDate, a.endDate)}
-                                    {a.isHalfDay ? (
-                                      <span className="text-xs text-slate-500 ml-1">(½)</span>
-                                    ) : null}
-                                  </span>
-                                </span>
-                              </td>
-                              {currentUser.role === 'admin' && requestsScope === 'team' && (
-                                <td className="px-3 py-3 text-slate-700 whitespace-nowrap">
-                                  {emp?.name ?? 'Unbekannt'}
-                                </td>
+                              {isExpanded ? (
+                                <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                              ) : (
+                                <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                               )}
-                              <td className="px-3 py-3 whitespace-nowrap">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full border ${typeStyle.bg} ${typeStyle.text} ${typeStyle.border}`}
-                                >
-                                  <span className={`w-1.5 h-1.5 rounded-full ${typeStyle.dot}`} />
-                                  {ABSENCE_TYPE_META[a.type].shortLabel}
-                                </span>
-                              </td>
-                              <td className="px-3 py-3 text-right text-slate-700 whitespace-nowrap">
-                                {formatDaysDe(a.deductedDays)}
-                              </td>
-                              <td className="px-3 py-3 whitespace-nowrap">
-                                <span
-                                  className={`inline-flex text-xs font-medium px-2 py-0.5 rounded-full ${statusMeta.className}`}
-                                >
-                                  {statusMeta.label}
-                                </span>
-                              </td>
-                              <td
-                                className="px-5 py-3 text-right whitespace-nowrap"
-                                onClick={(e) => e.stopPropagation()}
+                              {isExpanded ? 'Schließen' : 'Verlauf'}
+                            </button>
+                            {a.status === 'pending' && a.employeeId === currentUser.id && (
+                              <button
+                                type="button"
+                                onClick={() => onDecideAbsence(a.id, 'cancel')}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50 cursor-pointer"
                               >
-                                <div className="inline-flex items-center gap-2">
-                                  {(currentUser.role === 'admin' ||
-                                    (a.employeeId === currentUser.id &&
-                                      (a.status === 'pending' || a.status === 'approved'))) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onOpenAbsenceDetail(a, true)}
-                                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-blue-700 transition cursor-pointer"
-                                    >
-                                      <Pencil className="w-3.5 h-3.5" />
-                                      Bearbeiten
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      setExpandedAbsenceId((prev) =>
-                                        prev === a.id ? null : a.id,
-                                      )
-                                    }
-                                    className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
-                                  >
-                                    {isExpanded ? 'Schließen' : 'Verlauf'}
-                                  </button>
-                                  {a.status === 'pending' && a.employeeId === currentUser.id && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onDecideAbsence(a.id, 'cancel')}
-                                      className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-rose-600 transition cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                      Stornieren
-                                    </button>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
+                                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                Stornieren
+                              </button>
+                            )}
+                          </div>
 
-                            {isExpanded && (
-                              <tr className="bg-slate-50/70">
-                                <td colSpan={colSpan} className="px-6 py-3.5">
-                                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">
-                                    Änderungs- &amp; Antragsverlauf
+                          {isExpanded && (
+                            <div className="ui-panel-enter rounded-xl bg-slate-50 border border-slate-200/70 px-3.5 py-3">
+                              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                                Änderungs- &amp; Antragsverlauf
+                              </div>
+                              <ol className="space-y-2 border-l-2 border-slate-200 pl-3">
+                                {historyEvents.map((ev) => (
+                                  <li key={ev.id} className="text-xs">
+                                    <div className="font-semibold text-slate-900">
+                                      {ev.summary}
+                                    </div>
+                                    <div className="text-slate-500">
+                                      {formatDateTimeDe(ev.timestamp)} · von{' '}
+                                      <strong className="text-slate-700">{ev.actorName}</strong>
+                                    </div>
+                                    {ev.note && (
+                                      <div className="text-slate-600 mt-0.5">
+                                        Notiz: „{ev.note}“
+                                      </div>
+                                    )}
+                                  </li>
+                                ))}
+                              </ol>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+
+                  {/* Tablet / Desktop table with sticky right action column */}
+                  <div
+                    role="region"
+                    aria-label="Abwesenheitsanträge"
+                    tabIndex={0}
+                    className="hidden md:block overflow-x-auto timeline-scroll"
+                  >
+                    <table className="w-full text-sm border-separate border-spacing-0">
+                      <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
+                        <tr>
+                          <th scope="col" className="text-left px-5 py-3 font-medium border-b border-slate-200/70">
+                            Zeitraum
+                          </th>
+                          {currentUser.role === 'admin' && requestsScope === 'team' && (
+                            <th scope="col" className="text-left px-3 py-3 font-medium border-b border-slate-200/70">
+                              Mitarbeiter
+                            </th>
+                          )}
+                          <th scope="col" className="text-left px-3 py-3 font-medium border-b border-slate-200/70">
+                            Art
+                          </th>
+                          <th scope="col" className="text-right px-3 py-3 font-medium border-b border-slate-200/70">
+                            Abzug
+                          </th>
+                          <th scope="col" className="text-left px-3 py-3 font-medium border-b border-slate-200/70">
+                            Status
+                          </th>
+                          <th
+                            scope="col"
+                            className="sticky right-0 z-20 bg-slate-50 text-right px-4 py-3 font-medium border-b border-l border-slate-200/70 shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.12)]"
+                          >
+                            Aktion
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {scopedAbsences.map((a) => {
+                          const typeStyle = ABSENCE_BADGE_STYLES[a.type];
+                          const statusMeta = STATUS_META[a.status];
+                          const emp = employeeMap.get(a.employeeId);
+                          const isExpanded = expandedAbsenceId === a.id;
+                          const historyEvents = isExpanded
+                            ? buildAbsenceHistory(a, employeeMap)
+                            : [];
+                          const colSpan =
+                            currentUser.role === 'admin' && requestsScope === 'team' ? 6 : 5;
+
+                          return (
+                            <Fragment key={a.id}>
+                              <tr
+                                onClick={() =>
+                                  setExpandedAbsenceId((prev) => (prev === a.id ? null : a.id))
+                                }
+                                className="group hover:bg-slate-50 cursor-pointer transition-colors"
+                              >
+                                <td className="px-5 py-3 font-medium text-slate-900 whitespace-nowrap border-b border-slate-100">
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {isExpanded ? (
+                                      <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                    ) : (
+                                      <ChevronRight className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                    )}
+                                    <span>
+                                      {formatDateRangeDe(a.startDate, a.endDate)}
+                                      {a.isHalfDay ? (
+                                        <span className="text-xs text-slate-500 ml-1">(½)</span>
+                                      ) : null}
+                                    </span>
+                                  </span>
+                                </td>
+                                {currentUser.role === 'admin' && requestsScope === 'team' && (
+                                  <td className="px-3 py-3 text-slate-700 whitespace-nowrap border-b border-slate-100">
+                                    {emp?.name ?? 'Unbekannt'}
+                                  </td>
+                                )}
+                                <td className="px-3 py-3 whitespace-nowrap border-b border-slate-100">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full border ${typeStyle.bg} ${typeStyle.text} ${typeStyle.border}`}
+                                  >
+                                    <span className={`w-1.5 h-1.5 rounded-full ${typeStyle.dot}`} />
+                                    {ABSENCE_TYPE_META[a.type].shortLabel}
+                                  </span>
+                                </td>
+                                <td className="px-3 py-3 text-right text-slate-700 whitespace-nowrap border-b border-slate-100">
+                                  {formatDaysDe(a.deductedDays)}
+                                </td>
+                                <td className="px-3 py-3 whitespace-nowrap border-b border-slate-100">
+                                  <span
+                                    className={`inline-flex text-xs font-medium px-2 py-0.5 rounded-full ${statusMeta.className}`}
+                                  >
+                                    {statusMeta.label}
+                                  </span>
+                                </td>
+                                <td
+                                  className="sticky right-0 z-10 bg-white group-hover:bg-slate-50 px-4 py-3 text-right whitespace-nowrap border-b border-l border-slate-100 shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.12)] transition-colors"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <div className="inline-flex items-center gap-2">
+                                    {(currentUser.role === 'admin' ||
+                                      (a.employeeId === currentUser.id &&
+                                        (a.status === 'pending' || a.status === 'approved'))) && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onOpenAbsenceDetail(a, true)}
+                                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-blue-700 transition cursor-pointer"
+                                      >
+                                        <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                                        Bearbeiten
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      aria-expanded={isExpanded}
+                                      onClick={() =>
+                                        setExpandedAbsenceId((prev) =>
+                                          prev === a.id ? null : a.id,
+                                        )
+                                      }
+                                      className="text-xs font-medium text-blue-700 hover:underline cursor-pointer"
+                                    >
+                                      {isExpanded ? 'Schließen' : 'Verlauf'}
+                                    </button>
+                                    {a.status === 'pending' && a.employeeId === currentUser.id && (
+                                      <button
+                                        type="button"
+                                        onClick={() => onDecideAbsence(a.id, 'cancel')}
+                                        className="inline-flex items-center gap-1 text-xs font-medium text-slate-600 hover:text-rose-600 transition cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                                        Stornieren
+                                      </button>
+                                    )}
                                   </div>
-                                  <ol className="space-y-2 border-l-2 border-slate-200 pl-3.5">
-                                    {historyEvents.map((ev) => (
-                                      <li key={ev.id} className="text-xs">
-                                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                          <span className="font-semibold text-slate-900">
-                                            {ev.summary}
-                                          </span>
-                                          <span className="text-slate-500">
-                                            · {formatDateTimeDe(ev.timestamp)} · von{' '}
-                                            <strong className="text-slate-700">
-                                              {ev.actorName}
-                                            </strong>
-                                          </span>
-                                        </div>
-                                        {ev.note && (
-                                          <div className="text-slate-600 mt-0.5">
-                                            Notiz: „{ev.note}“
-                                          </div>
-                                        )}
-                                      </li>
-                                    ))}
-                                  </ol>
                                 </td>
                               </tr>
-                            )}
-                          </Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+
+                              {isExpanded && (
+                                <tr className="bg-slate-50/70">
+                                  <td colSpan={colSpan} className="px-6 py-3.5 border-b border-slate-100">
+                                    <div className="ui-panel-enter">
+                                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                                        Änderungs- &amp; Antragsverlauf
+                                      </div>
+                                      <ol className="space-y-2 border-l-2 border-slate-200 pl-3.5">
+                                        {historyEvents.map((ev) => (
+                                          <li key={ev.id} className="text-xs">
+                                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                              <span className="font-semibold text-slate-900">
+                                                {ev.summary}
+                                              </span>
+                                              <span className="text-slate-500">
+                                                · {formatDateTimeDe(ev.timestamp)} · von{' '}
+                                                <strong className="text-slate-700">
+                                                  {ev.actorName}
+                                                </strong>
+                                              </span>
+                                            </div>
+                                            {ev.note && (
+                                              <div className="text-slate-600 mt-0.5">
+                                                Notiz: „{ev.note}“
+                                              </div>
+                                            )}
+                                          </li>
+                                        ))}
+                                      </ol>
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </>
           ) : (
@@ -1156,7 +1296,7 @@ export function DashboardView({
                     </div>
                     <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-[#004B9B] rounded-full transition-all"
+                        className="h-full bg-[#004B9B] rounded-full transition-[width] duration-500 ease-out motion-reduce:transition-none"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -1195,7 +1335,7 @@ export function DashboardView({
                   </span>
                 </div>
                 {upcomingSubstitutions.length === 0 ? (
-                  <div className="px-5 py-4 text-xs text-slate-500">
+                  <div className="px-5 py-3 text-xs text-slate-500">
                     Aktuell bist du für keine kommenden Abwesenheiten als Vertretung eingetragen.
                   </div>
                 ) : (

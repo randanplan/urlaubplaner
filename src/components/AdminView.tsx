@@ -1,7 +1,8 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import {
   CalendarRange,
   Check,
+  Clock,
   Copy,
   FileSpreadsheet,
   KeyRound,
@@ -46,7 +47,9 @@ import {
   formatWorkingDaysCompact,
   hexToRgba,
 } from '../lib/format';
+import { getNextTablistIndex } from '../lib/a11y';
 import { CarryoverModal } from './CarryoverModal';
+import { ModalOverlay } from './ModalOverlay';
 import { ShiftTemplatesAdminSection } from './ShiftTemplatesAdminSection';
 
 interface AdminViewProps {
@@ -87,6 +90,16 @@ const POSITION_OPTIONS = [
   'Mitarbeiter/in',
 ] as const;
 
+type AdminTabId = 'employees' | 'teams' | 'shifts' | 'settings' | 'mail';
+
+const ADMIN_TAB_ORDER: ReadonlyArray<{ id: AdminTabId; label: string }> = [
+  { id: 'employees', label: 'Mitarbeiter' },
+  { id: 'teams', label: 'Teams' },
+  { id: 'shifts', label: 'Schichttypen' },
+  { id: 'settings', label: 'Einstellungen' },
+  { id: 'mail', label: 'E-Mail' },
+];
+
 const EMPTY_TEAM_FORM: UpsertTeamInput = {
   name: '',
   description: '',
@@ -115,7 +128,20 @@ export function AdminView({
   onResetDemo,
 }: AdminViewProps) {
   const currentYear = new Date().getUTCFullYear();
+  const [activeAdminTab, setActiveAdminTab] = useState<AdminTabId>('employees');
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const employeeSectionRef = useRef<HTMLElement | null>(null);
+
+  const handleAdminTabKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const currentIndex = ADMIN_TAB_ORDER.findIndex((t) => t.id === activeAdminTab);
+    const nextIndex = getNextTablistIndex(currentIndex, ADMIN_TAB_ORDER.length, event.key);
+    if (nextIndex === null) return;
+    event.preventDefault();
+    setActiveAdminTab(ADMIN_TAB_ORDER[nextIndex].id);
+    const nextTabEl = tabRefs.current[nextIndex];
+    nextTabEl?.focus();
+    nextTabEl?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  };
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
   const defaultTeamId = teams[0]?.id ?? 'team-default';
 
@@ -316,9 +342,12 @@ export function AdminView({
       color: emp.color,
       isActive: emp.isActive,
     });
+    setActiveAdminTab('employees');
     setFormOpen(true);
     setEmpMessage(null);
-    employeeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.requestAnimationFrame(() => {
+      employeeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
 
   const openNewEmployee = (presetTeamId?: string) => {
@@ -335,9 +364,12 @@ export function AdminView({
       workingDays: [1, 2, 3, 4, 5],
       color: COLOR_PRESETS[employees.length % COLOR_PRESETS.length],
     });
+    setActiveAdminTab('employees');
     setFormOpen(true);
     setEmpMessage(null);
-    employeeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    window.requestAnimationFrame(() => {
+      employeeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
   };
 
   const toggleWorkingDay = (day: IsoWeekday) => {
@@ -416,8 +448,87 @@ export function AdminView({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      {/* Sticky Admin Sub-Navigation Tabs */}
+      <div className="sticky top-14 lg:top-16 z-10 bg-[#F4F6F9]/95 backdrop-blur py-1.5 -mt-1.5">
+        <div
+          role="tablist"
+          aria-label="Admin-Bereiche"
+          onKeyDown={handleAdminTabKeyDown}
+          className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs px-2 flex items-center gap-1 overflow-x-auto no-scrollbar"
+        >
+          {ADMIN_TAB_ORDER.map((tab, idx) => {
+            const isSelected = activeAdminTab === tab.id;
+            const Icon =
+              tab.id === 'employees'
+                ? Users
+                : tab.id === 'teams'
+                  ? Layers
+                  : tab.id === 'shifts'
+                    ? Clock
+                    : tab.id === 'settings'
+                      ? Settings
+                      : Mail;
+            const count =
+              tab.id === 'employees'
+                ? employees.length
+                : tab.id === 'teams'
+                  ? teams.length
+                  : tab.id === 'shifts'
+                    ? shiftTemplates.length
+                    : null;
+
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  tabRefs.current[idx] = el;
+                }}
+                type="button"
+                role="tab"
+                id={`admin-tab-${tab.id}`}
+                aria-selected={isSelected}
+                tabIndex={isSelected ? 0 : -1}
+                onClick={() => {
+                  setActiveAdminTab(tab.id);
+                  tabRefs.current[idx]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                }}
+                className={`shrink-0 inline-flex items-center gap-2 px-3.5 py-3 text-xs sm:text-sm font-semibold border-b-[3px] transition-colors cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#004B9B] ${
+                  isSelected
+                    ? 'border-[#004B9B] text-[#003B7A]'
+                    : 'border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-200'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{tab.label}</span>
+                {count !== null && (
+                  <span
+                    className={`rounded-full px-1.5 py-0.5 text-[11px] font-bold leading-none ${
+                      isSelected
+                        ? 'bg-[#EBF2FA] text-[#003B7A]'
+                        : 'bg-slate-100 text-slate-600'
+                    }`}
+                  >
+                    {count}
+                  </span>
+                )}
+                {tab.id === 'mail' && (
+                  <span
+                    aria-hidden="true"
+                    className={`w-2 h-2 rounded-full ${
+                      mailStatus?.configured ? 'bg-emerald-500' : 'bg-amber-400'
+                    }`}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       {/* Teams Management Section */}
+      <div role="tabpanel" aria-labelledby="admin-tab-teams" hidden={activeAdminTab !== 'teams'}>
+      <div className="ui-panel-enter">
       <section className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-100 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-center gap-2">
@@ -445,7 +556,7 @@ export function AdminView({
         {teamFormOpen && (
           <form
             onSubmit={handleTeamSubmit}
-            className="m-5 p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
+            className="ui-panel-enter m-5 p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h4 className="font-semibold text-slate-900 text-sm">
@@ -656,8 +767,12 @@ export function AdminView({
           })}
         </div>
       </section>
+      </div>
+      </div>
 
       {/* Employees Section */}
+      <div role="tabpanel" aria-labelledby="admin-tab-employees" hidden={activeAdminTab !== 'employees'}>
+      <div className="ui-panel-enter">
       <section
         ref={employeeSectionRef}
         className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden"
@@ -757,7 +872,7 @@ export function AdminView({
         {formOpen && (
           <form
             onSubmit={handleEmpSubmit}
-            className="m-5 p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
+            className="ui-panel-enter m-5 p-5 rounded-xl bg-slate-50 border border-slate-200 space-y-4"
           >
             <div className="flex items-center justify-between">
               <h4 className="font-semibold text-slate-900 text-sm">
@@ -955,32 +1070,150 @@ export function AdminView({
           </form>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+        {/* Mobile employee cards */}
+        <ul className="md:hidden divide-y divide-slate-100">
+          {filteredEmployees.map((emp) => {
+            const bal = calculateVacationBalance(emp, absences, currentYear, settings);
+            const empTeam = teamMap.get(emp.teamId ?? defaultTeamId);
+            return (
+              <li key={emp.id} className="p-4 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: emp.color }}
+                        aria-hidden="true"
+                      />
+                      <span className="font-semibold text-slate-900 truncate">{emp.name}</span>
+                    </div>
+                    <div className="text-xs text-slate-500 mt-0.5 truncate">
+                      {emp.email} · {emp.department} · {emp.position}
+                    </div>
+                  </div>
+                  <span
+                    className={`shrink-0 text-[11px] font-semibold px-2 py-0.5 rounded-full ${
+                      emp.role === 'admin'
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {emp.role === 'admin' ? 'Admin' : 'Mitarbeiter'}
+                  </span>
+                </div>
+
+                {empTeam && (
+                  <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
+                    <span
+                      className="w-2 h-2 rounded-full"
+                      style={{ backgroundColor: empTeam.color }}
+                      aria-hidden="true"
+                    />
+                    {empTeam.name}
+                  </span>
+                )}
+
+                <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 border border-slate-200/70 px-3 py-2 text-xs">
+                  <div>
+                    <div className="text-[10px] font-medium text-slate-500 uppercase">
+                      Arbeitszeit
+                    </div>
+                    <div className="font-semibold text-slate-800 mt-0.5">
+                      {formatWorkingDaysCompact(emp.workingDays)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-medium text-slate-500 uppercase">
+                      Anspruch {currentYear}
+                    </div>
+                    <div className="font-semibold text-slate-800 mt-0.5">
+                      {formatDaysDe(bal.totalAllowance)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-medium text-slate-500 uppercase">
+                      Verbleibend
+                    </div>
+                    <div className="font-bold text-emerald-700 mt-0.5">
+                      {formatDaysDe(bal.remainingDays)}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => openPasswordReset(emp)}
+                    aria-label={`Passwort zurücksetzen für ${emp.name}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-50 cursor-pointer"
+                  >
+                    <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                    Passwort
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openEditEmployee(emp)}
+                    aria-label={`Bearbeiten: ${emp.name}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFD5EE] bg-[#EEF4FB] px-3 py-1.5 text-xs font-semibold text-[#003B7A] hover:bg-[#E2ECFA] cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    Bearbeiten
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/* Tablet / Desktop table with sticky right action column */}
+        <div
+          role="region"
+          aria-label="Mitarbeiterliste"
+          tabIndex={0}
+          className="hidden md:block overflow-x-auto timeline-scroll"
+        >
+          <table className="w-full text-sm border-separate border-spacing-0">
             <thead className="bg-slate-50 text-xs text-slate-500 uppercase tracking-wide">
               <tr>
-                <th className="text-left px-5 py-3 font-medium">Mitarbeiter</th>
-                <th className="text-left px-4 py-3 font-medium">Team</th>
-                <th className="text-left px-4 py-3 font-medium">Rolle</th>
-                <th className="text-left px-4 py-3 font-medium">Arbeitszeit</th>
-                <th className="text-right px-4 py-3 font-medium">Anspruch {currentYear}</th>
-                <th className="text-right px-4 py-3 font-medium">Verbleibend</th>
-                <th className="text-right px-5 py-3 font-medium">Aktion</th>
+                <th scope="col" className="text-left px-5 py-3 font-medium border-b border-slate-200/70">
+                  Mitarbeiter
+                </th>
+                <th scope="col" className="text-left px-4 py-3 font-medium border-b border-slate-200/70">
+                  Team
+                </th>
+                <th scope="col" className="text-left px-4 py-3 font-medium border-b border-slate-200/70">
+                  Rolle
+                </th>
+                <th scope="col" className="text-left px-4 py-3 font-medium border-b border-slate-200/70">
+                  Arbeitszeit
+                </th>
+                <th scope="col" className="text-right px-4 py-3 font-medium border-b border-slate-200/70 whitespace-nowrap">
+                  Anspruch {currentYear}
+                </th>
+                <th scope="col" className="text-right px-4 py-3 font-medium border-b border-slate-200/70 whitespace-nowrap">
+                  Verbleibend
+                </th>
+                <th
+                  scope="col"
+                  className="sticky right-0 z-20 bg-slate-50 text-right px-4 py-3 font-medium border-b border-l border-slate-200/70 shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.12)]"
+                >
+                  Aktion
+                </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {filteredEmployees.map((emp) => {
                 const bal = calculateVacationBalance(emp, absences, currentYear, settings);
                 const empTeam = teamMap.get(emp.teamId ?? defaultTeamId);
                 return (
-                  <tr key={emp.id} className="hover:bg-slate-50/70">
-                    <td className="px-5 py-3">
-                      <div className="font-medium text-slate-900">{emp.name}</div>
-                      <div className="text-xs text-slate-500">
+                  <tr key={emp.id} className="group hover:bg-slate-50 transition-colors">
+                    <td className="px-5 py-3 border-b border-slate-100">
+                      <div className="font-medium text-slate-900 whitespace-nowrap">{emp.name}</div>
+                      <div className="text-xs text-slate-500 whitespace-nowrap">
                         {emp.email} · {emp.department}
                       </div>
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="px-4 py-3 whitespace-nowrap border-b border-slate-100">
                       {empTeam ? (
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full bg-white border border-slate-200 text-slate-700">
                           <span
@@ -993,7 +1226,7 @@ export function AdminView({
                         <span className="text-xs text-slate-400">–</span>
                       )}
                     </td>
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-3 border-b border-slate-100 whitespace-nowrap">
                       <span
                         className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                           emp.role === 'admin'
@@ -1004,32 +1237,34 @@ export function AdminView({
                         {emp.role === 'admin' ? 'Admin' : 'Mitarbeiter'}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-700">
+                    <td className="px-4 py-3 text-xs text-slate-700 border-b border-slate-100 whitespace-nowrap">
                       {formatWorkingDaysCompact(emp.workingDays)}
                     </td>
-                    <td className="px-4 py-3 text-right text-slate-700">
+                    <td className="px-4 py-3 text-right text-slate-700 border-b border-slate-100 whitespace-nowrap">
                       {formatDaysDe(bal.totalAllowance)}
                     </td>
-                    <td className="px-4 py-3 text-right font-semibold text-emerald-700">
+                    <td className="px-4 py-3 text-right font-semibold text-emerald-700 border-b border-slate-100 whitespace-nowrap">
                       {formatDaysDe(bal.remainingDays)}
                     </td>
-                    <td className="px-5 py-3 text-right whitespace-nowrap">
+                    <td className="sticky right-0 z-10 bg-white group-hover:bg-slate-50 px-4 py-3 text-right whitespace-nowrap border-b border-l border-slate-100 shadow-[-6px_0_10px_-6px_rgba(15,23,42,0.12)] transition-colors">
                       <div className="inline-flex items-center gap-3">
                         <button
                           type="button"
                           onClick={() => openPasswordReset(emp)}
+                          aria-label={`Passwort zurücksetzen für ${emp.name}`}
                           title="Passwort zurücksetzen / Einmal-Passwort vergeben"
                           className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 hover:underline cursor-pointer"
                         >
-                          <KeyRound className="w-3.5 h-3.5" />
+                          <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
                           Passwort
                         </button>
                         <button
                           type="button"
                           onClick={() => openEditEmployee(emp)}
+                          aria-label={`Bearbeiten: ${emp.name}`}
                           className="inline-flex items-center gap-1 text-xs font-medium text-[#004B9B] hover:underline cursor-pointer"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
+                          <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
                           Bearbeiten
                         </button>
                       </div>
@@ -1041,15 +1276,23 @@ export function AdminView({
           </table>
         </div>
       </section>
+      </div>
+      </div>
 
       {/* Shift Templates Management */}
+      <div role="tabpanel" aria-labelledby="admin-tab-shifts" hidden={activeAdminTab !== 'shifts'}>
+      <div className="ui-panel-enter">
       <ShiftTemplatesAdminSection
         templates={shiftTemplates}
         onSaveTemplate={onSaveShiftTemplate}
         onDeleteTemplate={onDeleteShiftTemplate}
       />
+      </div>
+      </div>
 
       {/* Team & Holiday Settings */}
+      <div role="tabpanel" aria-labelledby="admin-tab-settings" hidden={activeAdminTab !== 'settings'}>
+      <div className="ui-panel-enter">
       <section className="bg-white rounded-2xl border border-slate-200 shadow-xs p-5">
         <div className="flex items-center gap-2 mb-4">
           <Settings className="w-4 h-4 text-[#004B9B]" />
@@ -1250,8 +1493,12 @@ export function AdminView({
           </button>
         </form>
       </section>
+      </div>
+      </div>
 
       {/* Email Notification Status (Resend & Microsoft 365 ready) */}
+      <div role="tabpanel" aria-labelledby="admin-tab-mail" hidden={activeAdminTab !== 'mail'}>
+      <div className="ui-panel-enter">
       <section className="bg-white rounded-2xl border border-[#DDE3EC] shadow-xs p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
@@ -1443,6 +1690,8 @@ export function AdminView({
           </div>
         </div>
       </section>
+      </div>
+      </div>
 
       {/* Year-End Carryover Modal */}
       {carryoverOpen && (
@@ -1458,13 +1707,19 @@ export function AdminView({
 
       {/* Admin Password Reset Modal */}
       {resetTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
-          <div className="w-full max-w-md bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden">
+        <ModalOverlay
+          onClose={() => setResetTarget(null)}
+          labelledBy="admin-reset-password-title"
+          backdropClassName="bg-slate-900/50"
+          panelClassName="w-full max-w-md bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden"
+        >
             <div className="bg-[#003B7A] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#FBBA00]">
               <div className="flex items-center gap-2.5 min-w-0">
                 <KeyRound className="w-5 h-5 text-[#FBBA00] shrink-0" />
                 <div className="min-w-0">
-                  <h3 className="text-sm font-bold truncate">Passwort zurücksetzen</h3>
+                  <h3 id="admin-reset-password-title" className="text-sm font-bold truncate">
+                    Passwort zurücksetzen
+                  </h3>
                   <p className="text-[11px] text-blue-100/80 truncate">
                     {resetTarget.name} ({resetTarget.email})
                   </p>
@@ -1539,6 +1794,7 @@ export function AdminView({
                   <div className="flex items-center gap-2">
                     <input
                       type="text"
+                      data-autofocus
                       required
                       minLength={PASSWORD_MIN_LENGTH}
                       value={resetPasswordValue}
@@ -1570,7 +1826,10 @@ export function AdminView({
                 </label>
 
                 {resetError && (
-                  <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
+                  <div
+                    role="alert"
+                    className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"
+                  >
                     {resetError}
                   </div>
                 )}
@@ -1594,8 +1853,7 @@ export function AdminView({
                 </div>
               </form>
             )}
-          </div>
-        </div>
+        </ModalOverlay>
       )}
     </div>
   );

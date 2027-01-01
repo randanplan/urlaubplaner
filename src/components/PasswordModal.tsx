@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import { Eye, EyeOff, KeyRound, Lock, ShieldCheck, X } from 'lucide-react';
 import { PASSWORD_MIN_LENGTH, validateNewPassword } from '../../shared/authPolicy';
 import type { Employee } from '../../shared/types';
 import type { AppMode } from '../lib/apiClient';
+import { ModalOverlay } from './ModalOverlay';
 
 interface PasswordModalProps {
   mode: AppMode;
@@ -55,14 +56,25 @@ export function PasswordModal({
     }
   };
 
+  const titleId = useId();
+  const currentPwId = useId();
+  const newPwId = useId();
+  const confirmPwId = useId();
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-[1px] p-4">
-      <div className="w-full max-w-md bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden">
+    <ModalOverlay
+      onClose={onClose}
+      labelledBy={titleId}
+      backdropClassName="bg-slate-900/50"
+      panelClassName="w-full max-w-md bg-white rounded-2xl border border-[#DDE3EC] shadow-xl overflow-hidden"
+    >
         <div className="bg-[#003B7A] text-white px-5 py-4 flex items-center justify-between border-b-2 border-[#FBBA00]">
           <div className="flex items-center gap-2.5 min-w-0">
             <KeyRound className="w-5 h-5 text-[#FBBA00] shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm font-bold truncate">Passwort ändern</h2>
+              <h2 id={titleId} className="text-sm font-bold truncate">
+                Passwort ändern
+              </h2>
               <p className="text-[11px] text-blue-100/80 truncate">{currentUser.email}</p>
             </div>
           </div>
@@ -91,12 +103,17 @@ export function PasswordModal({
           )}
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor={currentPwId}
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Aktuelles Passwort
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
+                id={currentPwId}
+                data-autofocus
                 type={showPasswords ? 'text' : 'password'}
                 required
                 autoComplete="current-password"
@@ -117,10 +134,14 @@ export function PasswordModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor={newPwId}
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Neues Passwort (mind. {PASSWORD_MIN_LENGTH} Zeichen)
             </label>
             <input
+              id={newPwId}
               type={showPasswords ? 'text' : 'password'}
               required
               minLength={PASSWORD_MIN_LENGTH}
@@ -133,10 +154,14 @@ export function PasswordModal({
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
+            <label
+              htmlFor={confirmPwId}
+              className="block text-xs font-semibold text-slate-700 mb-1"
+            >
               Neues Passwort bestätigen
             </label>
             <input
+              id={confirmPwId}
               type={showPasswords ? 'text' : 'password'}
               required
               minLength={PASSWORD_MIN_LENGTH}
@@ -149,7 +174,10 @@ export function PasswordModal({
           </div>
 
           {error && (
-            <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
+            <div
+              role="alert"
+              className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700"
+            >
               {error}
             </div>
           )}
@@ -172,7 +200,6 @@ export function PasswordModal({
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalOverlay>
   );
 }
