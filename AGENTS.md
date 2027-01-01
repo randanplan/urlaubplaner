@@ -80,3 +80,24 @@ npm run build       # Produktions-Build (tsc -b && vite build)
 ```
 
 Bei jeder Änderung an `shared/holidays.ts` oder `shared/types.ts` sind passende Unit-Tests in `tests/holidays.test.ts` zu ergänzen bzw. anzupassen.
+
+---
+
+## 6. Git-, Merge-, Push- & Deployment-Regeln
+
+1. **Branching & Worktrees:**
+   - **Kleine Änderungen** (bis ca. 3 Dateien, z. B. Bugfixes, Copy, Doku, kleine UI-Tweaks) dürfen direkt auf `main` erfolgen.
+   - **Größere Features, neue Phasen/Module oder Schema-Änderungen** laufen auf einem eigenen Branch (`feat/<kurzname>` bzw. `fix/<kurzname>`), optional isoliert in `.worktrees/<name>`.
+2. **Commits, Merge & Aufräumen:**
+   - **Conventional Commits auf Englisch** (`feat(scope): …`, `fix(scope): …`, `chore(scope): …`, `docs(scope): …`).
+   - **`STATUS.md`-Versionierung:** `0.x.0` für neue Phasen/Features, `0.x.y` für Fixes & Feinschliff.
+   - **Autonomie-Grenze:** Lokale Commits und lokale Merges in `main` sind nach bestandenen Qualitäts-Gates (`npm run typecheck`, `npm test`, `npm run build`) erlaubt. **`git push origin main` erfordert immer explizite Nutzer-Freigabe** (löst sofort das Vercel-Production-Deployment aus).
+   - **Lineare History:** Integration in `main` per `--ff-only` oder Squash-Merge; lokalen Feature-Branch und Worktree direkt danach entfernen.
+3. **Schutzregeln & Git-Konflikte:**
+   - **Strikt verboten:** `--force` / `--force-with-lease` auf `main`, `git reset --hard` ohne explizite Freigabe sowie das Committen von `.env*` oder Secrets.
+   - Ist `origin/main` vor einem Push voraus: zuerst `git fetch` und sauberer Rebase; bei Konflikten **stoppen und den Nutzer fragen**.
+4. **Deployment & Datenbank-Sicherheit:**
+   - **Standard-Deploy:** ausschließlich über `git push origin main` (GitHub → Vercel); nach dem Push `/api/health` kurz verifizieren. Manuelles `vercel --prod` nur auf ausdrückliche Nachfrage.
+   - **DB-Schema:** Änderungen in `api/_lib/schema.ts` immer **additiv & idempotent** synchron in `api/_lib/bootstrap.ts` nachziehen (kein destruktives `DROP COLUMN` / `DROP TABLE` ohne Freigabe).
+   - **Env-Vars & Fehlerfall:** Neue Vercel-Umgebungsvariablen vor dem Push klar benennen; bei fehlgeschlagenem Production-Deploy Logs prüfen und Rollback/Fix vorschlagen statt blind zu überschreiben.
+

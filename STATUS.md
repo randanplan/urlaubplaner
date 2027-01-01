@@ -3,7 +3,7 @@
 > **Hinweis für KI-Agenten:** Diese Datei ist die verbindliche Single Source of Truth für den Projektstand und muss nach jedem abgeschlossenen Arbeitsschritt aktualisiert werden (siehe `AGENTS.md`).
 
 - **Projekt:** Urlaubsplanner (DACHSER SE · Niederlassung Koblenz, `DE-RP`)
-- **Version:** `0.7.1`
+- **Version:** `0.7.2`
 - **Letzte Aktualisierung:** 2027-01-01
 - **Aktueller Modus:** Live-Betrieb (Neon Postgres, Region `fra1`)
 
@@ -113,6 +113,9 @@
 ---
 
 ## Changelog
+
+### `0.7.2` – 2027-01-01 (Governance: Git-, Merge-, Push- & Deployment-Regeln)
+- **`AGENTS.md`:** Neuen Abschnitt **„6. Git-, Merge-, Push- & Deployment-Regeln“** ergänzt (Branch-Schwelle & `.worktrees/`, Conventional Commits & SemVer, lokale Commit-/Merge-Autonomie mit Freigabepflicht für `git push origin main`, `--ff-only`/Squash + Branch-Cleanup, Force-Push-/Secret-Schutzregeln, Rebase-Konfliktstopp, `/api/health`-Check nach Push sowie additive/idempotente DB-Schema-Änderungen).
 
 ### `0.7.1` – 2027-01-01 (Phase 7: UI-Feinschliff, Mobile-Tabellen, Admin-Tabs & Barrierefreiheit)
 - **Einziger Sticky-CTA (`src/App.tsx`, `src/components/DashboardView.tsx`):** Doppelten „Abwesenheit eintragen“-Button im Dashboard entfernt; die Sticky-Kopfzeile zeigt mobil kompakt `Antrag` und ab `sm:` `Abwesenheit eintragen`.
