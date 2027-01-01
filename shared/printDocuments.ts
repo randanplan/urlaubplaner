@@ -125,7 +125,7 @@ export function buildAbsenceVoucherHtml(params: {
       </div>
     </div>
     <div class="footer">
-      <span>DACHSER Niederlassung Koblenz · Urlaubsplanner (DE-RP)</span>
+      <span>DACHSER Niederlassung Koblenz · Team-Kalender (DE-RP)</span>
       <span>Automatisch erstellt am ${escapeHtml(printedDate)}</span>
     </div>
   </div>

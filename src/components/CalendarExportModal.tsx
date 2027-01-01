@@ -158,16 +158,16 @@ export function CalendarExportModal({
 
   const handleDownloadIcs = () => {
     let filteredEmployees = employees;
-    let calendarName = `Urlaubsplanner · ${settings.teamName}`;
+    let calendarName = `Team-Kalender · ${settings.teamName}`;
 
     if (icsScope === 'employee') {
       const me = employees.find((e) => e.id === currentUserId);
       filteredEmployees = me ? [me] : [];
-      calendarName = me ? `Urlaubsplanner · ${me.name}` : 'Urlaubsplanner · Mein Kalender';
+      calendarName = me ? `Team-Kalender · ${me.name}` : 'Team-Kalender · Mein Kalender';
     } else if (icsScope === 'team') {
       const team = teams.find((t) => t.id === icsTeamId);
       filteredEmployees = employees.filter((e) => e.teamId === icsTeamId);
-      calendarName = team ? `Urlaubsplanner · ${team.name}` : 'Urlaubsplanner · Team';
+      calendarName = team ? `Team-Kalender · ${team.name}` : 'Team-Kalender · Team';
     }
 
     const empIds = new Set(filteredEmployees.map((e) => e.id));
@@ -211,7 +211,7 @@ export function CalendarExportModal({
     const csv = buildAnnualSummaryCsv(list, absences, teams, csvYear, settings);
     triggerFileDownload(
       csv,
-      `urlaubsplanner-jahresuebersicht-${csvYear}-${label}.csv`,
+      `team-kalender-jahresuebersicht-${csvYear}-${label}.csv`,
       'text/csv;charset=utf-8',
     );
   };
@@ -221,7 +221,7 @@ export function CalendarExportModal({
     const csv = buildAbsencesCsv(list, absences, teams, csvYear);
     triggerFileDownload(
       csv,
-      `urlaubsplanner-abwesenheiten-${csvYear}-${label}.csv`,
+      `team-kalender-abwesenheiten-${csvYear}-${label}.csv`,
       'text/csv;charset=utf-8',
     );
   };
@@ -239,7 +239,7 @@ export function CalendarExportModal({
     });
     triggerFileDownload(
       csv,
-      `urlaubsplanner-schichtliste-${csvYear}-${label}.csv`,
+      `team-kalender-schichtliste-${csvYear}-${label}.csv`,
       'text/csv;charset=utf-8',
     );
   };

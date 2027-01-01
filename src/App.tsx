@@ -446,7 +446,7 @@ export default function App() {
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#F4F6F9] text-sm text-slate-600">
-        Urlaubsplanner wird geladen…
+        Team-Kalender wird geladen…
       </div>
     );
   }
@@ -476,7 +476,7 @@ export default function App() {
   const isAdminActive = activeTab === 'admin';
 
   const breadcrumbLabel = isCalendarActive
-    ? 'Team-Kalender'
+    ? 'Urlaubsplaner'
     : isShiftsActive
       ? 'Schichtplan'
       : isAdminActive
@@ -546,7 +546,7 @@ export default function App() {
           className={navItemClass(isCalendarActive)}
         >
           <Users className={`w-4 h-4 shrink-0 ${isCalendarActive ? 'text-[#FBBA00]' : ''}`} />
-          <span className="flex-1 text-left">Team-Kalender</span>
+          <span className="flex-1 text-left">Urlaubsplaner</span>
         </button>
 
         <button
@@ -689,7 +689,7 @@ export default function App() {
         {/* Desktop Context Top Bar */}
         <header className="no-print hidden lg:flex sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#DDE3EC] h-16 px-6 items-center justify-between gap-4">
           <div className="flex items-center gap-2.5 min-w-0 text-sm">
-            <span className="text-slate-500">Urlaubsplanner</span>
+            <span className="text-slate-500">Team-Kalender</span>
             <span className="text-slate-300">/</span>
             <span className="font-bold text-[#003B7A]">{breadcrumbLabel}</span>
             <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#F4F6F9] border border-[#DDE3EC] px-2.5 py-0.5 text-[11px] font-medium text-slate-600">

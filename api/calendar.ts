@@ -43,7 +43,7 @@ function slugifyFilename(name: string): string {
     .replace(/ß/g, 'ss')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
-    .slice(0, 48) || 'urlaubsplanner';
+    .slice(0, 48) || 'team-kalender';
 }
 
 function getBaseUrl(req: VercelRequest): string {
@@ -231,17 +231,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       let filteredEmployees = employeeList;
-      let calendarName = `Urlaubsplanner · ${orgName}`;
+      let calendarName = `Team-Kalender · ${orgName}`;
 
       if (scope === 'team') {
         const team = teamList.find((t) => t.id === targetId);
         filteredEmployees = employeeList.filter((e) => e.teamId === targetId);
-        calendarName = team ? `Urlaubsplanner · ${team.name}` : `Urlaubsplanner · Team`;
+        calendarName = team ? `Team-Kalender · ${team.name}` : `Team-Kalender · Team`;
       } else if (scope === 'employee') {
         const effectiveEmpId = targetId || session?.sub || '';
         const emp = employeeList.find((e) => e.id === effectiveEmpId);
         filteredEmployees = emp ? [emp] : [];
-        calendarName = emp ? `Urlaubsplanner · ${emp.name}` : 'Urlaubsplanner · Mein Kalender';
+        calendarName = emp ? `Team-Kalender · ${emp.name}` : 'Team-Kalender · Mein Kalender';
       }
 
       const empIdSet = new Set(filteredEmployees.map((e) => e.id));

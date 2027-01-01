@@ -704,7 +704,7 @@ export function AdminView({
                 const url = URL.createObjectURL(blob);
                 const link = document.createElement('a');
                 link.href = url;
-                link.download = `urlaubsplanner-jahresuebersicht-${currentYear}-${teamSuffix}.csv`;
+                link.download = `team-kalender-jahresuebersicht-${currentYear}-${teamSuffix}.csv`;
                 document.body.appendChild(link);
                 link.click();
                 document.body.removeChild(link);

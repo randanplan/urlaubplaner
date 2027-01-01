@@ -80,7 +80,7 @@ export function LoginView({ mode, onLogin, onQuickDemoLogin }: LoginViewProps) {
           <DachserLogo size="lg" />
 
           <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white mt-8">
-            Urlaubsplanner
+            Team-Kalender
           </h1>
           <p className="text-sm sm:text-base text-blue-100/90 mt-2">
             Niederlassung Koblenz · Rheinland-Pfalz (DE-RP)

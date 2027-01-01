@@ -165,7 +165,7 @@ export function buildIcsCalendar(options: BuildIcsCalendarOptions): string {
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//DACHSER Koblenz//Urlaubsplanner//DE',
+    'PRODID:-//DACHSER Koblenz//Team-Kalender//DE',
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     `X-WR-CALNAME:${escapeIcsText(calendarName)}`,

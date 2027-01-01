@@ -51,14 +51,14 @@ function wrapDachserHtmlLayout(title: string, badgeLabel: string, badgeBg: strin
         ${bodyHtml}
         <div style="margin-top:24px;padding-top:16px;border-top:1px solid #E5EAF1;">
           <a href="${safeUrl}" style="display:inline-block;padding:10px 18px;background:#004B9B;color:#FFFFFF;text-decoration:none;border-radius:8px;font-size:13px;font-weight:600;">
-            Im Urlaubsplanner öffnen
+            Im Team-Kalender öffnen
           </a>
         </div>
       </td>
     </tr>
     <tr>
       <td style="background:#F4F6F9;padding:12px 24px;font-size:11px;color:#64748B;">
-        Automatische Benachrichtigung · Urlaubsplanner Niederlassung Koblenz (DE-RP)
+        Automatische Benachrichtigung · Team-Kalender Niederlassung Koblenz (DE-RP)
       </td>
     </tr>
   </table>
@@ -134,7 +134,7 @@ export function buildNewRequestAdminEmail(params: {
     ...(params.note ? [`Notiz: ${params.note}`] : []),
     ...(warningList.length > 0 ? ['', 'Hinweise:', ...warningList.map((w) => `- ${w.message}`)] : []),
     ``,
-    `Im Urlaubsplanner öffnen: ${params.appUrl}`,
+    `Im Team-Kalender öffnen: ${params.appUrl}`,
   ];
 
   return { subject, html, text: textLines.join('\n') };
@@ -180,7 +180,7 @@ export function buildUpdatedRequestAdminEmail(params: {
     `Änderungen:`,
     ...params.changes.map((c) => `- ${c}`),
     ``,
-    `Im Urlaubsplanner öffnen: ${params.appUrl}`,
+    `Im Team-Kalender öffnen: ${params.appUrl}`,
   ].join('\n');
 
   return { subject, html, text };
@@ -238,7 +238,7 @@ export function buildDecisionEmployeeEmail(params: {
     `Entschieden von: ${params.decidedByName}`,
     ...(params.adminNote ? [`Admin-Notiz: ${params.adminNote}`] : []),
     ``,
-    `Im Urlaubsplanner öffnen: ${params.appUrl}`,
+    `Im Team-Kalender öffnen: ${params.appUrl}`,
   ].join('\n');
 
   return { subject, html, text };
@@ -292,7 +292,7 @@ export function buildSubstituteNotificationEmail(params: {
     `Zeitraum: ${rangeText}`,
     ...(params.note ? [`Hinweis: ${params.note}`] : []),
     ``,
-    `Im Urlaubsplanner öffnen: ${params.appUrl}`,
+    `Im Team-Kalender öffnen: ${params.appUrl}`,
   ].join('\n');
 
   return { subject, html, text };
@@ -303,7 +303,7 @@ export function buildTestEmail(params: {
   providerLabel: string;
   appUrl: string;
 }): RenderedEmail {
-  const subject = 'Test-Benachrichtigung · DACHSER Koblenz Urlaubsplanner';
+  const subject = 'Test-Benachrichtigung · DACHSER Koblenz Team-Kalender';
   const html = wrapDachserHtmlLayout(
     'E-Mail-Versand erfolgreich getestet',
     `Provider: ${params.providerLabel}`,
@@ -315,7 +315,7 @@ export function buildTestEmail(params: {
   );
 
   const text = [
-    `Test-Benachrichtigung · DACHSER Koblenz Urlaubsplanner`,
+    `Test-Benachrichtigung · DACHSER Koblenz Team-Kalender`,
     ``,
     `Ausgelöst von: ${params.triggeredByName}`,
     `Aktiver Mail-Provider: ${params.providerLabel}`,
@@ -372,7 +372,7 @@ export function buildShiftSwapColleagueRequestEmail(params: {
     `Deine Schicht (${tgtDateDe}): ${params.targetShiftLabel}`,
     ...(params.note ? [`Notiz: ${params.note}`] : []),
     ``,
-    `Im Urlaubsplanner antworten: ${params.appUrl}`,
+    `Im Team-Kalender antworten: ${params.appUrl}`,
   ].join('\n');
 
   return { subject, html, text };
@@ -419,7 +419,7 @@ export function buildShiftSwapAdminApprovalEmail(params: {
     `${params.targetName} (${tgtDateDe}): ${params.targetShiftLabel}`,
     ...(params.note ? [`Notiz: ${params.note}`] : []),
     ``,
-    `Im Urlaubsplanner freigeben: ${params.appUrl}`,
+    `Im Team-Kalender freigeben: ${params.appUrl}`,
   ].join('\n');
 
   return { subject, html, text };
@@ -503,7 +503,7 @@ export function buildShiftSwapDecisionEmail(params: {
     `Entschieden durch: ${params.decidedByName}`,
     ...(params.adminNote ? [`Hinweis: ${params.adminNote}`] : []),
     ``,
-    `Im Urlaubsplanner öffnen: ${params.appUrl}`,
+    `Im Team-Kalender öffnen: ${params.appUrl}`,
   ].join('\n');
 
   return { subject, html, text };

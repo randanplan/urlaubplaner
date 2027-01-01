@@ -87,7 +87,7 @@ async function sendViaResend(
 ): Promise<void> {
   const apiKey = process.env.RESEND_API_KEY!.trim();
   const from =
-    process.env.MAIL_FROM?.trim() || 'DACHSER Koblenz Urlaubsplanner <onboarding@resend.dev>';
+    process.env.MAIL_FROM?.trim() || 'DACHSER Koblenz Team-Kalender <onboarding@resend.dev>';
 
   const res = await fetch('https://api.resend.com/emails', {
     method: 'POST',
@@ -188,7 +188,7 @@ async function sendViaSmtp(
   const user = process.env.SMTP_USER!.trim();
   const pass = process.env.SMTP_PASS!.trim();
   const secure = process.env.SMTP_SECURE === 'true' || port === 465;
-  const from = process.env.MAIL_FROM?.trim() || `DACHSER Koblenz Urlaubsplanner <${user}>`;
+  const from = process.env.MAIL_FROM?.trim() || `DACHSER Koblenz Team-Kalender <${user}>`;
 
   const transporter = nodemailer.createTransport({
     host,
